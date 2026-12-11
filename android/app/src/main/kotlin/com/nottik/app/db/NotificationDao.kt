@@ -92,12 +92,16 @@ interface NotificationDao {
           OR r.app_name LIKE '%' || :searchQuery || '%'
           OR r.package_name LIKE '%' || :searchQuery || '%'
           OR r.sender_name LIKE '%' || :searchQuery || '%'
-          OR r.id IN (
+          OR (:ftsQuery IS NOT NULL AND r.id IN (
+            SELECT parent_record_id FROM notification_revisions
+            WHERE id IN (SELECT rowid FROM notification_search WHERE notification_search MATCH :ftsQuery)
+          ))
+          OR (:ftsQuery IS NULL AND r.id IN (
             SELECT parent_record_id FROM notification_revisions
             WHERE title LIKE '%' || :searchQuery || '%'
                OR text LIKE '%' || :searchQuery || '%'
                OR big_text LIKE '%' || :searchQuery || '%'
-          )
+          ))
         )
         AND (:category IS NULL OR (:category = '__people' AND r.sender_name IS NOT NULL AND TRIM(r.sender_name) != '') OR (:category = '__apps' AND (r.sender_name IS NULL OR TRIM(r.sender_name) = '')) OR r.custom_category = :category)
         ORDER BY r.last_update_time DESC, r.id DESC
@@ -107,8 +111,34 @@ interface NotificationDao {
         offset: Long,
         limit: Long,
         searchQuery: String?,
-        category: String?
+        category: String?,
+        ftsQuery: String?
     ): List<HistoryPreviewRow>
+
+    data class AppCount(val packageName: String, val appName: String?, val count: Long)
+    data class DayCount(val day: String, val count: Long)
+    data class CategoryCount(val category: String?, val count: Long)
+
+    @Query("SELECT COUNT(*) FROM notification_records")
+    suspend fun recordCount(): Long
+
+    @Query("SELECT COUNT(*) FROM notification_revisions")
+    suspend fun revisionCount(): Long
+
+    @Query("SELECT package_name AS packageName, MAX(app_name) AS appName, COUNT(*) AS count FROM notification_records WHERE first_captured_time >= :since GROUP BY package_name ORDER BY count DESC, packageName LIMIT 50")
+    suspend fun appCounts(since: Long): List<AppCount>
+
+    @Query("SELECT strftime('%Y-%m-%d', first_captured_time / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS count FROM notification_records WHERE first_captured_time >= :since GROUP BY day ORDER BY day")
+    suspend fun dayCounts(since: Long): List<DayCount>
+
+    @Query("SELECT lr.category AS category, COUNT(*) AS count FROM notification_records r LEFT JOIN notification_revisions lr ON lr.id = (SELECT v.id FROM notification_revisions v WHERE v.parent_record_id = r.id ORDER BY v.capture_timestamp DESC, v.id DESC LIMIT 1) WHERE r.first_captured_time >= :since GROUP BY lr.category ORDER BY count DESC")
+    suspend fun categoryCounts(since: Long): List<CategoryCount>
+
+    @Query("DELETE FROM notification_records WHERE id = :id")
+    suspend fun deleteRecord(id: Long): Int
+
+    @Query("DELETE FROM notification_records WHERE package_name = :pkg")
+    suspend fun deleteAppHistory(pkg: String): Int
 
     @Query("SELECT DISTINCT package_name FROM notification_records ORDER BY app_name COLLATE NOCASE")
     suspend fun getDistinctPackages(): List<String>

@@ -9,8 +9,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.nottik.app.models.NotificationRecord
 import com.nottik.app.models.NotificationRevision
 import com.nottik.app.models.AppMetadata
+import com.nottik.app.models.NotificationSearch
 
-@Database(entities = [NotificationRecord::class, NotificationRevision::class, AppMetadata::class], version = 4, exportSchema = true)
+@Database(entities = [NotificationRecord::class, NotificationRevision::class, AppMetadata::class, NotificationSearch::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun notificationDao(): NotificationDao
@@ -37,6 +38,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS notification_search USING FTS4(title, text, big_text, summary_text, sub_text, conversation_title, tokenize=unicode61, content=notification_revisions)")
+                db.execSQL("INSERT INTO notification_search(notification_search) VALUES('rebuild')")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE?.let { return it }
@@ -45,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nottik_database"
                 )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 INSTANCE = instance
                 instance

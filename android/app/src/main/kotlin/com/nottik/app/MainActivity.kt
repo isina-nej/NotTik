@@ -20,10 +20,16 @@ import com.nottik.app.utils.NativeLogger
 import java.util.concurrent.TimeUnit
 import com.nottik.app.utils.DataGuard
 import kotlinx.coroutines.sync.withLock
+import io.flutter.plugin.common.MethodChannel
+import com.nottik.app.utils.PrivacyLock
+import com.nottik.app.utils.SearchTerms
+import com.nottik.app.utils.LocalInsights
 
 class MainActivity : FlutterActivity(), NotificationBridge {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private lateinit var database: AppDatabase
+    private val privacyLock by lazy { PrivacyLock(this) }
+    private var toolsChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -33,6 +39,36 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         
         NotificationBridge.setUp(flutterEngine.dartExecutor.binaryMessenger, this)
         database = AppDatabase.getDatabase(applicationContext)
+        toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/local_tools").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "lockStatus" -> result.success(privacyLock.enabled)
+                    "setLock" -> privacyLock.change(call.argument<Boolean>("enabled") == true, result)
+                    else -> {
+                        if (!privacyLock.canAccess) { result.error("locked", "Unlock NotTik", null); return@setMethodCallHandler }
+                        scope.launch {
+                            try {
+                                val value = withContext(Dispatchers.IO) {
+                                    when (call.method) {
+                                        "insights" -> LocalInsights.snapshot(applicationContext, database)
+                                        "deleteApp" -> DataGuard.mutex.withLock {
+                                            database.notificationDao().deleteAppHistory(requireNotNull(call.argument<String>("package")))
+                                        }
+                                        "deleteRecord" -> DataGuard.mutex.withLock {
+                                            database.notificationDao().deleteRecord(requireNotNull(call.argument<Number>("id")).toLong())
+                                        }
+                                        else -> null
+                                    }
+                                }
+                                if (call.method in setOf("insights", "deleteApp", "deleteRecord")) result.success(value)
+                                else result.notImplemented()
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { result.error("operation_failed", "Local operation failed", null) }
+                        }
+                    }
+                }
+            }
+        }
         
         // Schedule daily cleanup
         val cleanupRequest = PeriodicWorkRequestBuilder<CleanupWorker>(1, TimeUnit.DAYS)
@@ -44,9 +80,21 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        privacyLock.onResume()
+    }
+
+    override fun onPause() {
+        privacyLock.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
-        super.onDestroy()
+        toolsChannel?.setMethodCallHandler(null)
+        privacyLock.destroy()
         scope.cancel()
+        super.onDestroy()
     }
 
     override fun isListenerConnected(): Boolean {
@@ -85,7 +133,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val rows = database.notificationDao()
-                        .getHistoryPreviewPaginated(offset, limit, searchQuery, category)
+                        .getHistoryPreviewPaginated(offset.coerceAtLeast(0), limit.coerceIn(1, 100), searchQuery?.take(512), category, SearchTerms.prefixQuery(searchQuery))
                     val items = rows.map { row ->
                         val record = row.record
                         val previewText = row.latestText
@@ -318,6 +366,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     private var exportCallback: ((Result<Unit>) -> Unit)? = null
 
     override fun exportData(type: String, callback: (Result<Unit>) -> Unit) {
+        if (!privacyLock.canAccess) { callback(Result.failure(SecurityException("Unlock NotTik"))); return }
         if (type !in setOf("json", "zip", "csv", "restore")) {
             callback(Result.failure(IllegalArgumentException("Unsupported export type")))
             return
@@ -356,6 +405,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (privacyLock.onActivityResult(requestCode, resultCode)) return
         if (requestCode == 1001 && resultCode == android.app.Activity.RESULT_OK) {
             data?.data?.let { uri ->
                 scope.launch {
