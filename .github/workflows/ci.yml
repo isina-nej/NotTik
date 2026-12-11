@@ -219,6 +219,18 @@ jobs:
           target: google_apis
           disable-animations: true
           script: cd android && ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
+      - name: Print full instrumentation failure details
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path("build/app/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(p).getroot().iter("testcase"):
+                  for error in list(case.findall("failure")) + list(case.findall("error")):
+                      print(case.get("name"), error.get("message", ""))
+                      print(error.text or "")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -44,6 +44,10 @@ class EncryptedStorageTest {
         )
         try {
             AppDatabase.open(context, oldName, staging = true).useDb { db ->
+                db.openHelper.writableDatabase.query("SELECT sql FROM sqlite_master WHERE name = 'notification_search'").use { cursor ->
+                    check(cursor.moveToFirst())
+                    android.util.Log.i("NotTikMigrationTest", "Fresh Room FTS DDL: " + cursor.getString(0))
+                }
                 db.notificationDao().insertRecord(record)
                 db.notificationDao().insertRevision(revision)
                 db.appMetadataDao().insertAppMetadata(AppMetadata("test.example", "Example", false, 90))

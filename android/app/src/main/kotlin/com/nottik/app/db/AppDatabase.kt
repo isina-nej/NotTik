@@ -48,7 +48,8 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS notification_search USING FTS4(title, text, big_text, summary_text, sub_text, conversation_title, tokenize=unicode61, content=notification_revisions)")
+                // Room validates FTS options as literal strings, including quoted content table names.
+                db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `notification_search` USING FTS4(`title` TEXT, `text` TEXT, `big_text` TEXT, `summary_text` TEXT, `sub_text` TEXT, `conversation_title` TEXT, tokenize=unicode61, content=`notification_revisions`)")
                 db.execSQL("INSERT INTO notification_search(notification_search) VALUES('rebuild')")
             }
         }
