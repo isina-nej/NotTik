@@ -1,8 +1,10 @@
-# NotTik Privacy and Safety
+# NotTik privacy and safety
 
-- **Notification Access:** NotTik requires Android Notification Access to function.
-- **Local Storage:** All extracted notification content (text, icons, images) is saved strictly to local device storage (SQLite/Room and internal files). 
-- **No Backend & No Analytics:** There is no server to sync to, and no analytics SDKs are included. 
-- **No INTERNET Permission:** The app does not declare `android.permission.INTERNET`, physically preventing network exfiltration.
-- **Limitations:** NotTik cannot recover notifications sent before installation or before the permission was granted. It does not bypass OS-level redactions (like hidden OTPs).
-- **Physical Access:** The MVP does not currently implement app-level biometric locking, meaning anyone with physical access to your unlocked phone could open the app and read the history.
+- Notification access requires explicit Android user permission. NotTik records only what the OS exposes; it cannot bypass redactions or recover uncaptured data.
+- Records and supported images are stored in the application's private storage. No backend or analytics service is included.
+- The manifest explicitly removes INTERNET and disables Android automatic backup. Cloud and device-transfer exclusions are configured; final APK verification and OEM-specific testing remain required.
+- The activity uses FLAG_SECURE to reduce screenshots and recent-app previews. This is not an app lock or a guarantee against physical access.
+- SQLite data and images are not separately encrypted by NotTik. Android device-level storage protection still applies.
+- JSON and ZIP exports are unencrypted and may contain private content. A user-selected document provider or share destination can transmit data. Use a trusted local destination.
+- Select a retention policy in Settings; missing or unknown policy never deletes notification records automatically.
+- NotTik has no app-level restore or biometric lock yet.

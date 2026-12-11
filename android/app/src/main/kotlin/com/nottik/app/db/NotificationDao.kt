@@ -61,7 +61,7 @@ interface NotificationDao {
                OR big_text LIKE '%' || :searchQuery || '%'
           )
         )
-        AND (:category IS NULL OR custom_category = :category)
+        AND (:category IS NULL OR (:category = '__people' AND sender_name IS NOT NULL AND TRIM(sender_name) != '') OR (:category = '__apps' AND (sender_name IS NULL OR TRIM(sender_name) = '')) OR custom_category = :category)
         ORDER BY last_update_time DESC, id DESC 
         LIMIT :limit OFFSET :offset
     """)
@@ -99,7 +99,7 @@ interface NotificationDao {
                OR big_text LIKE '%' || :searchQuery || '%'
           )
         )
-        AND (:category IS NULL OR r.custom_category = :category)
+        AND (:category IS NULL OR (:category = '__people' AND r.sender_name IS NOT NULL AND TRIM(r.sender_name) != '') OR (:category = '__apps' AND (r.sender_name IS NULL OR TRIM(r.sender_name) = '')) OR r.custom_category = :category)
         ORDER BY r.last_update_time DESC, r.id DESC
         LIMIT :limit OFFSET :offset
     """)

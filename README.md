@@ -12,7 +12,7 @@ NotTik is an Android-only notification history app built for privacy-first, full
 - Native Room database as the source of truth.
 - Typed Flutter ↔ Kotlin bridge generated with Pigeon.
 - Flutter UI with Riverpod, go_router, Material 3, and Liquid Glass-inspired depth.
-- Local export, backup, retention cleanup, and offline log sharing.
+- Local JSON export and logical ZIP archive with referenced images, retention cleanup, and user-initiated log sharing.
 
 ## Honest limits
 
@@ -27,7 +27,7 @@ It cannot:
 
 ## Privacy model
 
-NotTik is designed so network exfiltration is physically blocked at the Android manifest level.
+NotTik removes the INTERNET permission in the merged manifest. This prevents direct app network access; user-selected export/share destinations can still transfer data.
 
 - No `android.permission.INTERNET`.
 - No remote server.
@@ -125,10 +125,10 @@ cd android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 Privacy gate:
 
 ```bash
-grep -R "android.permission.INTERNET" android/app/src/main || true
+apkanalyzer manifest permissions build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-Expected: no output.
+Expected: no INTERNET permission in the listed permissions. The source manifest intentionally contains a tools:node=remove directive.
 
 ## Release build
 
@@ -169,4 +169,11 @@ Full checklist: [`docs/release.md`](docs/release.md).
 
 ## License
 
-License is not declared yet. Add a `LICENSE` file before public distribution if needed.
+No open-source license has been selected by the owner. Public source visibility does not grant a general redistribution license.
+
+## Reliability update (v1.1 development branch)
+- Notification events are processed sequentially with transactional record/revision writes; a reused key after removal creates a new history record.
+- Retention honors the stored setting. Until a user explicitly chooses a finite period, automatic record deletion is disabled.
+- ZIP archives contain a versioned logical JSON snapshot and referenced image files. JSON/ZIP exports are unencrypted; choose a trusted destination. Import/restore is not implemented yet.
+- Android backup/transfer exclusions and secure-window protection are configured. App-level authentication and database encryption are not implemented.
+- Android device and stress tests are required before release. A bounded capture queue can drop events under sustained overload or while a large export snapshot is being created.

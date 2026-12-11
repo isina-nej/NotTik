@@ -152,14 +152,11 @@ class NottikNotificationListener : NotificationListenerService() {
                         msgJson.put("text", textStr)
                         msgJson.put("time", msgObj.getLong("time"))
                         msgJson.put("sender", senderStr)
-                        // Keep uri/mime for debug / future UI without re-opening stream.
+                        // Do not retain source URIs, which may contain private identifiers.
                         val mime = msgObj.getString("type")
                             ?: msgObj.getString("mimeType")
                             ?: msgObj.getString("dataMimeType")
-                        val uriStr = msgObj.getString("uri")
-                            ?: msgObj.getParcelable<android.net.Uri>("uri")?.toString()
                         if (mime != null) msgJson.put("mime", mime)
-                        if (uriStr != null) msgJson.put("uri", uriStr)
                         jsonArray.put(msgJson)
 
                         if (senderStr != null) {

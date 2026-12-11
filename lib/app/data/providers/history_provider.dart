@@ -40,7 +40,9 @@ class NotificationHistory extends _$NotificationHistory {
   }
 
   void setCategory(String? category) {
-    _category = category?.isEmpty == true ? null : category;
+    final next = category?.isEmpty == true ? null : category;
+    if (_category == next) return;
+    _category = next;
     unawaited(refresh());
   }
 
@@ -48,7 +50,10 @@ class NotificationHistory extends _$NotificationHistory {
       _bridge.getLatestHistory(offset, 20, _searchQuery, _category);
 
   Future<void> loadMore() async {
-    if (_paging || !_hasMore || state.isLoading || state.hasError ||
+    if (_paging ||
+        !_hasMore ||
+        state.isLoading ||
+        state.hasError ||
         (_debounce?.isActive ?? false)) {
       return;
     }
