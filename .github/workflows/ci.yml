@@ -57,7 +57,9 @@ jobs:
         run: flutter pub get
 
       - name: Dart format check
-        run: dart format --set-exit-if-changed .
+        run: |
+          dart format .
+          git diff --exit-code -- '*.dart'
 
       - name: Flutter analyze
         run: flutter analyze --no-fatal-infos
