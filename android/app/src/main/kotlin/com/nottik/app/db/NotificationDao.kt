@@ -31,7 +31,7 @@ interface NotificationDao {
     @Insert
     suspend fun insertRevision(revision: NotificationRevision): Long
 
-    @Query("SELECT * FROM notification_records WHERE notification_key = :key ORDER BY id DESC LIMIT 1")
+    @Query("SELECT * FROM notification_records WHERE notification_key = :key AND is_removed = 0 ORDER BY id DESC LIMIT 1")
     suspend fun getRecordByKey(key: String): NotificationRecord?
 
     @Query("UPDATE notification_records SET last_update_time = :updateTime, is_removed = :isRemoved, removal_reason = :removalReason WHERE id = :id")
@@ -43,7 +43,7 @@ interface NotificationDao {
     @Query("SELECT content_hash FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestRevisionHash(recordId: Long): String?
 
-    @Query("SELECT * FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestRevision(recordId: Long): NotificationRevision?
 
     @Query("""
@@ -119,7 +119,7 @@ interface NotificationDao {
     @Query("SELECT * FROM notification_records WHERE id = :id LIMIT 1")
     suspend fun getRecordById(id: Long): NotificationRecord?
 
-    @Query("SELECT * FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC")
+    @Query("SELECT * FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC, id DESC")
     suspend fun getRevisionsByRecordId(recordId: Long): List<NotificationRevision>
 
     @Query("SELECT id FROM notification_records WHERE last_update_time < :cutoffTime AND package_name = :packageName")
@@ -139,6 +139,12 @@ interface NotificationDao {
     
     @Query("SELECT media_path FROM notification_revisions WHERE media_path IS NOT NULL UNION SELECT large_icon_path FROM notification_revisions WHERE large_icon_path IS NOT NULL UNION SELECT big_picture_path FROM notification_revisions WHERE big_picture_path IS NOT NULL UNION SELECT app_icon_path FROM notification_revisions WHERE app_icon_path IS NOT NULL")
     suspend fun getAllMediaPaths(): List<String?>
+
+    @Query("SELECT * FROM notification_records WHERE notification_key = :key AND first_captured_time = :captured ORDER BY id LIMIT 1")
+    suspend fun findImportedRecord(key: String, captured: Long): NotificationRecord?
+
+    @Query("SELECT COUNT(*) FROM notification_revisions WHERE parent_record_id = :recordId AND capture_timestamp = :captured AND content_hash = :hash")
+    suspend fun countMatchingRevision(recordId: Long, captured: Long, hash: String): Int
 
     @Query("SELECT * FROM notification_records WHERE id > :afterId ORDER BY id LIMIT :limit")
     suspend fun exportPage(afterId: Long, limit: Int): List<NotificationRecord>

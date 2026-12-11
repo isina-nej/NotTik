@@ -318,7 +318,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     private var exportCallback: ((Result<Unit>) -> Unit)? = null
 
     override fun exportData(type: String, callback: (Result<Unit>) -> Unit) {
-        if (type !in setOf("json", "zip")) {
+        if (type !in setOf("json", "zip", "csv", "restore")) {
             callback(Result.failure(IllegalArgumentException("Unsupported export type")))
             return
         }
@@ -329,12 +329,17 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         currentExportType = type
         exportCallback = callback
         
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        val intent = Intent(if (type == "restore") Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             when (type) {
                 "json" -> {
                     setType("application/json")
                     putExtra(Intent.EXTRA_TITLE, "nottik_export.json")
+                }
+                "restore" -> setType("application/zip")
+                "csv" -> {
+                    setType("text/csv")
+                    putExtra(Intent.EXTRA_TITLE, "nottik_export.csv")
                 }
                 "zip" -> {
                     setType("application/zip")
@@ -358,6 +363,10 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                     if (type == "json") {
                         val res = com.nottik.app.utils.ExportUtils.exportToJson(this@MainActivity, uri)
                         exportCallback?.invoke(res)
+                    } else if (type == "csv") {
+                        exportCallback?.invoke(com.nottik.app.utils.ExportUtils.exportToCsv(this@MainActivity, uri))
+                    } else if (type == "restore") {
+                        exportCallback?.invoke(com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri))
                     } else if (type == "zip") {
                         val res = com.nottik.app.utils.ExportUtils.backupDatabaseToZip(this@MainActivity, uri)
                         exportCallback?.invoke(res)

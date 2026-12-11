@@ -49,13 +49,39 @@ object ExportUtils {
         writer.flush()
     }
 
-    private suspend fun export(context: Context, uri: Uri, zip: Boolean): Result<Unit> =
+    private suspend fun writeCsv(context: Context, output: OutputStream) {
+        val dao = AppDatabase.getDatabase(context).notificationDao()
+        val writer = output.bufferedWriter(Charsets.UTF_8)
+        writer.write("\uFEFF")
+        writer.write("record_id,package,app,sender,posted_ms,captured_ms,title,text,big_text,category\r\n")
+        var cursor = 0L
+        while (true) {
+            val page = dao.exportPage(cursor, 100)
+            if (page.isEmpty()) break
+            for (record in page) {
+                for (revision in dao.getRevisionsByRecordId(record.id)) {
+                    val fields = listOf(record.id.toString(), record.packageName, record.appName,
+                        record.senderName, record.postTime.toString(), revision.captureTimestamp.toString(),
+                        revision.title, revision.text, revision.bigText, revision.category)
+                    writer.write(fields.joinToString(",") { CsvFields.encode(it) })
+                    writer.write("\r\n")
+                }
+                cursor = record.id
+            }
+        }
+        writer.flush()
+    }
+
+    suspend fun exportToCsv(context: Context, uri: Uri): Result<Unit> = export(context, uri, "csv")
+
+    private suspend fun export(context: Context, uri: Uri, type: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val snapshot = File.createTempFile("nottik-export-", ".tmp", context.cacheDir)
             try {
                 DataGuard.mutex.withLock {
                     snapshot.outputStream().use { file ->
-                        if (!zip) writeSnapshot(context, file)
+                        if (type == "json") writeSnapshot(context, file)
+                        else if (type == "csv") writeCsv(context, file)
                         else ZipOutputStream(file).use { zos ->
                             zos.putNextEntry(ZipEntry("history.json"))
                             writeSnapshot(context, zos)
@@ -88,7 +114,7 @@ object ExportUtils {
             }
         }
 
-    suspend fun exportToJson(context: Context, uri: Uri): Result<Unit> = export(context, uri, false)
+    suspend fun exportToJson(context: Context, uri: Uri): Result<Unit> = export(context, uri, "json")
 
-    suspend fun backupDatabaseToZip(context: Context, uri: Uri): Result<Unit> = export(context, uri, true)
+    suspend fun backupDatabaseToZip(context: Context, uri: Uri): Result<Unit> = export(context, uri, "zip")
 }

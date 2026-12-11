@@ -12,7 +12,7 @@ NotTik is an Android-only notification history app built for privacy-first, full
 - Native Room database as the source of truth.
 - Typed Flutter ↔ Kotlin bridge generated with Pigeon.
 - Flutter UI with Riverpod, go_router, Material 3, and Liquid Glass-inspired depth.
-- Local JSON export and logical ZIP archive with referenced images, retention cleanup, and user-initiated log sharing.
+- Local JSON/CSV export and logical ZIP archive with referenced images, retention cleanup, and user-initiated log sharing.
 
 ## Honest limits
 
@@ -174,6 +174,6 @@ No open-source license has been selected by the owner. Public source visibility 
 ## Reliability update (v1.1 development branch)
 - Notification events are processed sequentially with transactional record/revision writes; a reused key after removal creates a new history record.
 - Retention honors the stored setting. Until a user explicitly chooses a finite period, automatic record deletion is disabled.
-- ZIP archives contain a versioned logical JSON snapshot and referenced image files. JSON/ZIP exports are unencrypted; choose a trusted destination. Import/restore is not implemented yet.
+- ZIP archives contain a versioned logical JSON snapshot and referenced image files. JSON/ZIP exports are unencrypted; choose a trusted destination. Logical ZIP restore merges historical records without deleting current data; legacy raw database ZIP archives are not supported. The importer enforces size, entry and media bounds; device testing remains required. CSV exports one row per revision with spreadsheet formula protection.
 - Android backup/transfer exclusions and secure-window protection are configured. App-level authentication and database encryption are not implemented.
 - Android device and stress tests are required before release. A bounded capture queue can drop events under sustained overload or while a large export snapshot is being created.
