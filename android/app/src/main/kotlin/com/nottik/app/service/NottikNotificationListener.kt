@@ -26,13 +26,12 @@ import com.nottik.app.utils.NotificationImageExtractor
 class NottikNotificationListener : NotificationListenerService() {
     private val TAG = "NottikListener"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private lateinit var database: AppDatabase
+    private val database by lazy { AppDatabase.getDatabase(applicationContext) }
     private val events = Channel<suspend () -> Unit>(capacity = 256)
 
 
     override fun onCreate() {
         super.onCreate()
-        database = AppDatabase.getDatabase(applicationContext)
         scope.launch {
             for (event in events) {
                 try { DataGuard.mutex.withLock { event() } }

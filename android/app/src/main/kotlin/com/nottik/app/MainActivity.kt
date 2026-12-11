@@ -26,10 +26,11 @@ import com.nottik.app.utils.SearchTerms
 import com.nottik.app.utils.LocalInsights
 import com.nottik.app.utils.LocalDigest
 import com.nottik.app.utils.MediaCleanup
+import com.nottik.app.utils.MediaVault
 
 class MainActivity : FlutterActivity(), NotificationBridge {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private lateinit var database: AppDatabase
+    private val database by lazy { AppDatabase.getDatabase(applicationContext) }
     private val privacyLock by lazy { PrivacyLock(this) }
     private var toolsChannel: MethodChannel? = null
 
@@ -40,7 +41,6 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         NativeLogger.info("MainActivity", "Flutter Engine configured")
         
         NotificationBridge.setUp(flutterEngine.dartExecutor.binaryMessenger, this)
-        database = AppDatabase.getDatabase(applicationContext)
         toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/local_tools").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -53,6 +53,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                                 val value = withContext(Dispatchers.IO) {
                                     when (call.method) {
                                         "insights" -> LocalInsights.snapshot(applicationContext, database)
+                                        "readImage" -> MediaVault.read(applicationContext, requireNotNull(call.argument<String>("path")))
                                         "digest" -> LocalDigest.select(database.notificationDao()
                                             .digestRows(System.currentTimeMillis() - 86_400_000L)
                                             .map { LocalDigest.Entry(it.appName ?: it.packageName, listOfNotNull(it.title, it.text).joinToString("\n"), it.timestamp) })
@@ -78,7 +79,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                                         else -> null
                                     }
                                 }
-                                if (call.method in setOf("insights", "digest", "deleteAll", "prune", "deleteApp", "deleteRecord")) result.success(value)
+                                if (call.method in setOf("insights", "readImage", "digest", "deleteAll", "prune", "deleteApp", "deleteRecord")) result.success(value)
                                 else result.notImplemented()
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { result.error("operation_failed", "Local operation failed", null) }

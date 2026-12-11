@@ -95,7 +95,9 @@ object ExportUtils {
                                 if (folder.parentFile != base || folder.name !in setOf("media", "app_icons") ||
                                     !media.isFile) continue
                                 zos.putNextEntry(ZipEntry("${folder.name}/${media.name}"))
-                                media.inputStream().use { it.copyTo(zos) }
+                                val decoded = MediaVault.read(context, media.absolutePath) ?: error("Missing media")
+                                zos.write(decoded)
+                                decoded.fill(0)
                                 zos.closeEntry()
                             }
                         }

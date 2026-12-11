@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:io';
+import 'package:nottik/app/ui/widgets/vault_image.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -843,8 +843,8 @@ class DepthAppBadge extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (hasImage)
-              Image.file(
-                File(imagePath),
+              VaultImage(
+                imagePath,
                 fit: BoxFit.cover,
                 cacheWidth: size.ceil() * 2,
                 cacheHeight: size.ceil() * 2,

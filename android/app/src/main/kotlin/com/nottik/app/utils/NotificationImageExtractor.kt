@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 
 object NotificationImageExtractor {
@@ -47,9 +46,9 @@ object NotificationImageExtractor {
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
+            val out = java.io.ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
+            MediaVault.write(context, file, out.toByteArray())
             file.absolutePath
         } catch (e: Exception) {
             Log.e(TAG, "Failed to extract app icon for $packageName", e)
@@ -199,7 +198,7 @@ object NotificationImageExtractor {
                 val ext = guessExt(context, uri, bytes)
                 val file = File(mediaDir, "${prefix}_${hash}.$ext")
                 if (!file.exists()) {
-                    writeAtomically(file, bytes)
+                    MediaVault.write(context, file, bytes)
                 }
                 ExtractedMedia(file.absolutePath, file.name)
             }
@@ -224,7 +223,7 @@ object NotificationImageExtractor {
             val bytes = out.toByteArray()
             val hash = sha256Hex(bytes)
             val file = File(mediaDir, "${prefix}_$hash.jpg")
-            if (!file.exists() || file.length() == 0L) writeAtomically(file, bytes)
+            if (!file.exists() || file.length() == 0L) MediaVault.write(context, file, bytes)
             ExtractedMedia(file.absolutePath, file.name)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save bitmap", e)
@@ -269,18 +268,6 @@ object NotificationImageExtractor {
             out.write(buffer, 0, count)
         }
         return out.toByteArray()
-    }
-
-    private fun writeAtomically(file: File, bytes: ByteArray) {
-        val atomic = android.util.AtomicFile(file)
-        val stream = atomic.startWrite()
-        try {
-            stream.write(bytes)
-            atomic.finishWrite(stream)
-        } catch (e: Exception) {
-            atomic.failWrite(stream)
-            throw e
-        }
     }
 
     @Suppress("DEPRECATION")

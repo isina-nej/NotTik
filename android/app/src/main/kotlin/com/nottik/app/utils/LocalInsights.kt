@@ -23,7 +23,7 @@ object LocalInsights {
             val mediaBytes = listOf("media", "app_icons").sumOf { folder ->
                 File(context.filesDir, folder).listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
             }
-            val dbBytes = listOf("nottik_database", "nottik_database-wal", "nottik_database-shm").sumOf {
+            val dbBytes = listOf(AppDatabase.SECURE_NAME, AppDatabase.SECURE_NAME + "-wal", AppDatabase.SECURE_NAME + "-shm").sumOf {
                 context.getDatabasePath(it).length()
             }
             mapOf("records" to dao.recordCount(), "revisions" to dao.revisionCount(),

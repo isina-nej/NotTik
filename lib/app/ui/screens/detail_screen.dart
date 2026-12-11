@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:nottik/app/ui/widgets/vault_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -298,8 +298,8 @@ class _RevisionCard extends StatelessWidget {
               const SizedBox(height: 8),
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: Image.file(
-                  File(mediaPath!.trim()),
+                child: VaultImage(
+                  mediaPath!.trim(),
                   width: double.infinity,
                   cacheWidth: MediaQuery.sizeOf(context).width.ceil() * 2,
                   fit: BoxFit.cover,

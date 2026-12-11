@@ -103,15 +103,8 @@ object ArchiveRestore {
                     require(dir.exists() || dir.mkdirs())
                     val target = File(dir, "restored_$hash.$ext")
                     if (!target.exists()) {
-                        val atomic = android.util.AtomicFile(target)
-                        val stream = atomic.startWrite()
-                        try {
-                            src.inputStream().use { it.copyTo(stream) }
-                            atomic.finishWrite(stream)
-                        } catch (e: Exception) {
-                            atomic.failWrite(stream)
-                            throw e
-                        }
+                        val bytes = src.readBytes()
+                        try { MediaVault.write(context, target, bytes) } finally { bytes.fill(0) }
                     }
                     return target.absolutePath.also { mediaMap[key] = it }
                 }
