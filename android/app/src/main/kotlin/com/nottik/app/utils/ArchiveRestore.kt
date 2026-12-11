@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -25,12 +24,9 @@ object ArchiveRestore {
     private const val MAX_ENTRIES = 12000
     private const val MAX_RECORDS = 50000
     private const val MAX_REVISIONS = 100000
-    private val mediaName = Regex("(media|app_icons)/[A-Za-z0-9_.-]{1,180}")
 
     suspend fun restore(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         val staging = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "restore-").toFile()
-        val created = mutableListOf<File>()
-        var committed = false
         try {
             val staged = linkedMapOf<String, File>()
             var total = 0L
@@ -39,8 +35,7 @@ object ArchiveRestore {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
-                    require(!entry.isDirectory && (name == "history.json" || mediaName.matches(name)))
-                    require(!name.split('/').any { it == "." || it == ".." })
+                    require(!entry.isDirectory && ArchiveEntryPolicy.isAllowed(name))
                     require(name !in staged && staged.size < MAX_ENTRIES)
                     val target = File(staging, staged.size.toString())
                     val max = if (name == "history.json") MAX_JSON else MAX_MEDIA
@@ -113,7 +108,6 @@ object ArchiveRestore {
                         try {
                             src.inputStream().use { it.copyTo(stream) }
                             atomic.finishWrite(stream)
-                            created.add(target)
                         } catch (e: Exception) {
                             atomic.failWrite(stream)
                             throw e
@@ -165,7 +159,6 @@ object ArchiveRestore {
                         }
                     }
                 }
-                committed = true
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -173,7 +166,8 @@ object ArchiveRestore {
         } catch (e: Exception) {
             Result.failure(IllegalArgumentException("Invalid or unsupported NotTik archive"))
         } finally {
-            if (!committed) created.forEach { it.delete() }
+            // Unreferenced copied files are reclaimed by retention cleanup. Do not delete
+            // after releasing the data lock: another successful import may reference them.
             staging.deleteRecursively()
         }
     }

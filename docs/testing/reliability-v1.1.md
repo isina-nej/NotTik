@@ -11,4 +11,4 @@ Before merging:
 - Verify backup exclusions, release merged manifest, screenshot behavior and Android 15 sensitive notification redaction.
 - Verify English/Persian layout and search, category pagination, navigation and accessibility.
 
-Not yet verified on physical hardware. Logical archive import/restore, biometric lock, encryption, FTS and analytics remain separate milestones.
+Not yet verified on physical hardware. CSV and logical ZIP merge are implemented but require round-trip device testing (duplicate import, malformed ZIP, oversized archive, path traversal, and existing data preservation). Biometric lock, encryption, FTS and analytics remain separate milestones.
