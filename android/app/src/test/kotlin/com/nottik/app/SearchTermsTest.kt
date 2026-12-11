@@ -6,8 +6,8 @@ import org.junit.Test
 
 class SearchTermsTest {
     @Test fun literalTerms() {
-        assertEquals("\"سلام*\" AND \"hello*\"", SearchTerms.prefixQuery("سلام hello"))
-        assertEquals("\"OR*\" AND \"x*\"", SearchTerms.prefixQuery("OR \"x\""))
+        assertEquals("\"سلام*\" \"hello*\"", SearchTerms.prefixQuery("سلام hello"))
+        assertEquals("\"OR*\" \"x*\"", SearchTerms.prefixQuery("OR \"x\""))
         assertNull(SearchTerms.prefixQuery("!?"))
     }
 }

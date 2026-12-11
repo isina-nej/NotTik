@@ -2,9 +2,9 @@ package com.nottik.app.utils
 
 object SearchTerms {
     private val token = Regex("[\\p{L}\\p{N}\\p{M}]+")
-    // Only literal words become MATCH syntax. No user-supplied FTS operators.
+    // Quoted literal prefixes, joined by implicit AND for both standard and enhanced FTS4 parsers.
     fun prefixQuery(input: String?): String? = input?.take(512)?.let { text ->
         token.findAll(text).take(16).map { "\"${it.value}*\"" }.toList()
-            .takeIf { it.isNotEmpty() }?.joinToString(" AND ")
+            .takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 }

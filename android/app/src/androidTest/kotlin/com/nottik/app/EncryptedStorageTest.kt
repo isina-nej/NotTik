@@ -69,7 +69,9 @@ class EncryptedStorageTest {
                 val dao = source.notificationDao()
                 assertEquals(record, dao.getRecordById(81))
                 assertEquals(listOf(revision), dao.getRevisionsByRecordId(81))
-                assertEquals(1, dao.getHistoryPreviewPaginated(0, 20, "سلام hell", null,
+                assertEquals("Single Persian term after migration", 1, dao.getHistoryPreviewPaginated(0, 20, "سلام", null, SearchTerms.prefixQuery("سلام")).size)
+                assertEquals("Single English prefix after migration", 1, dao.getHistoryPreviewPaginated(0, 20, "hell", null, SearchTerms.prefixQuery("hell")).size)
+                assertEquals("Cross-column bilingual AND after migration", 1, dao.getHistoryPreviewPaginated(0, 20, "سلام hell", null,
                     SearchTerms.prefixQuery("سلام hell")).size)
                 AppDatabase.open(context, newName, passphrase, staging = true).useDb { target ->
                     AppDatabase.copyAndVerify(source, target)
