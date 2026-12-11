@@ -28,6 +28,12 @@ class LocalTools {
   static Future<int> deleteAll() async =>
       await _channel.invokeMethod<int>('deleteAll') ?? 0;
 
+  static Future<void> encryptedArchive(bool restore, String password) =>
+      _channel.invokeMethod<void>(
+        restore ? 'encryptedRestore' : 'encryptedBackup',
+        {'password': password},
+      );
+
   static Future<int> prune() async =>
       await _channel.invokeMethod<int>('prune') ?? 0;
 }

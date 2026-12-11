@@ -25,13 +25,21 @@ object ArchiveRestore {
     private const val MAX_RECORDS = 50000
     private const val MAX_REVISIONS = 100000
 
-    suspend fun restore(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        val staging = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "restore-").toFile()
+    suspend fun restore(context: Context, uri: Uri, password: CharArray? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        val staging = try { java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "restore-").toFile() }
+            catch (e: Exception) { return@withContext Result.failure(e) }
+        val vault = RestoreStagingVault()
+        var decrypted: ByteArray? = null
         try {
             val staged = linkedMapOf<String, File>()
             var total = 0L
             val source = context.contentResolver.openInputStream(uri) ?: error("Cannot open archive")
-            ZipInputStream(source.buffered()).use { zip ->
+            val zipSource = if (password == null) source else {
+                val bytes = source.use { PortableBackup.decrypt(it, password) }
+                decrypted = bytes
+                bytes.inputStream()
+            }
+            ZipInputStream(zipSource.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
@@ -40,7 +48,7 @@ object ArchiveRestore {
                     val target = File(staging, staged.size.toString())
                     val max = if (name == "history.json") MAX_JSON else MAX_MEDIA
                     var count = 0L
-                    target.outputStream().use { out ->
+                    vault.writer(target).use { out ->
                         val buffer = ByteArray(8192)
                         while (true) {
                             val n = zip.read(buffer)
@@ -56,7 +64,11 @@ object ArchiveRestore {
                 }
             }
             val json = staged["history.json"] ?: error("Missing history.json")
-            val root = json.reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject }
+            decrypted?.fill(0)
+            decrypted = null
+            val jsonBytes = vault.read(json, MAX_JSON)
+            val root = try { jsonBytes.inputStream().reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject } }
+                finally { jsonBytes.fill(0) }
             require(root.str("format") == "nottik-logical-v1")
             val records = root.getAsJsonArray("records") ?: error("Missing records")
             require(records.size() <= MAX_RECORDS)
@@ -77,36 +89,27 @@ object ArchiveRestore {
                     val key = normalized.split('/').takeLast(2).joinToString("/")
                     mediaMap[key]?.let { return it }
                     val src = staged[key] ?: return null
-                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeFile(src.absolutePath, bounds)
-                    if (bounds.outWidth !in 1..8192 || bounds.outHeight !in 1..8192 ||
-                        bounds.outWidth.toLong() * bounds.outHeight > 32_000_000L) return null
-                    val ext = when (bounds.outMimeType) {
-                        "image/jpeg" -> "jpg"
-                        "image/png" -> "png"
-                        "image/webp" -> "webp"
-                        "image/gif" -> "gif"
-                        "image/heif", "image/heic" -> "heic"
-                        else -> return null
-                    }
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    src.inputStream().use { input ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            digest.update(buf, 0, n)
+                    val bytes = vault.read(src, MAX_MEDIA)
+                    try {
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth !in 1..8192 || bounds.outHeight !in 1..8192 ||
+                            bounds.outWidth.toLong() * bounds.outHeight > 32_000_000L) return null
+                        val ext = when (bounds.outMimeType) {
+                            "image/jpeg" -> "jpg"
+                            "image/png" -> "png"
+                            "image/webp" -> "webp"
+                            "image/gif" -> "gif"
+                            "image/heif", "image/heic" -> "heic"
+                            else -> return null
                         }
-                    }
-                    val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                    val dir = File(context.filesDir, key.substringBefore('/'))
-                    require(dir.exists() || dir.mkdirs())
-                    val target = File(dir, "restored_$hash.$ext")
-                    if (!target.exists()) {
-                        val bytes = src.readBytes()
-                        try { MediaVault.write(context, target, bytes) } finally { bytes.fill(0) }
-                    }
-                    return target.absolutePath.also { mediaMap[key] = it }
+                        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                        val dir = File(context.filesDir, key.substringBefore('/'))
+                        require(dir.exists() || dir.mkdirs())
+                        val target = File(dir, "restored_$hash.$ext")
+                        if (!target.exists()) MediaVault.write(context, target, bytes)
+                        return target.absolutePath.also { mediaMap[key] = it }
+                    } finally { bytes.fill(0) }
                 }
                 db.withTransaction {
                     for (item in records) {
@@ -162,6 +165,8 @@ object ArchiveRestore {
         } finally {
             // Unreferenced copied files are reclaimed by retention cleanup. Do not delete
             // after releasing the data lock: another successful import may reference them.
+            decrypted?.fill(0)
+            vault.destroy()
             staging.deleteRecursively()
         }
     }

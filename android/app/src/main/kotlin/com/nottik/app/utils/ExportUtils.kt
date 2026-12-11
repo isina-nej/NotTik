@@ -74,33 +74,45 @@ object ExportUtils {
 
     suspend fun exportToCsv(context: Context, uri: Uri): Result<Unit> = export(context, uri, "csv")
 
-    private suspend fun export(context: Context, uri: Uri, type: String): Result<Unit> =
+    private suspend fun writeZip(context: Context, output: OutputStream) {
+        ZipOutputStream(output).use { zos ->
+            zos.putNextEntry(ZipEntry("history.json"))
+            writeSnapshot(context, zos)
+            zos.closeEntry()
+            val paths = AppDatabase.getDatabase(context).notificationDao()
+                .getAllMediaPaths().filterNotNull().distinct()
+            val base = context.filesDir.canonicalFile
+            for (path in paths) {
+                val media = File(path).canonicalFile
+                val folder = media.parentFile ?: continue
+                if (folder.parentFile != base || folder.name !in setOf("media", "app_icons") ||
+                    !media.isFile) continue
+                zos.putNextEntry(ZipEntry("${folder.name}/${media.name}"))
+                val decoded = MediaVault.read(context, media.absolutePath) ?: error("Missing media")
+                zos.write(decoded)
+                decoded.fill(0)
+                zos.closeEntry()
+            }
+        }
+    }
+
+    suspend fun encryptedBackup(context: Context, uri: Uri, password: CharArray): Result<Unit> =
+        export(context, uri, "secure", password)
+
+    private suspend fun export(context: Context, uri: Uri, type: String, password: CharArray? = null): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val snapshot = File.createTempFile("nottik-export-", ".tmp", context.cacheDir)
+            val snapshot = try { File.createTempFile("nottik-export-", ".tmp", context.cacheDir) }
+                catch (e: Exception) { return@withContext Result.failure(e) }
             try {
                 DataGuard.mutex.withLock {
                     snapshot.outputStream().use { file ->
                         if (type == "json") writeSnapshot(context, file)
                         else if (type == "csv") writeCsv(context, file)
-                        else ZipOutputStream(file).use { zos ->
-                            zos.putNextEntry(ZipEntry("history.json"))
-                            writeSnapshot(context, zos)
-                            zos.closeEntry()
-                            val paths = AppDatabase.getDatabase(context).notificationDao()
-                                .getAllMediaPaths().filterNotNull().distinct()
-                            val base = context.filesDir.canonicalFile
-                            for (path in paths) {
-                                val media = File(path).canonicalFile
-                                val folder = media.parentFile ?: continue
-                                if (folder.parentFile != base || folder.name !in setOf("media", "app_icons") ||
-                                    !media.isFile) continue
-                                zos.putNextEntry(ZipEntry("${folder.name}/${media.name}"))
-                                val decoded = MediaVault.read(context, media.absolutePath) ?: error("Missing media")
-                                zos.write(decoded)
-                                decoded.fill(0)
-                                zos.closeEntry()
+                        else if (type == "secure") {
+                            PortableBackup.encryptingStream(file, requireNotNull(password)).use {
+                                writeZip(context, it)
                             }
-                        }
+                        } else writeZip(context, file)
                     }
                 }
                 val dest = context.contentResolver.openOutputStream(uri, "w")

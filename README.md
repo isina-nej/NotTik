@@ -183,3 +183,6 @@ Room FTS4 prefix search, live updates, local weekly statistics, storage usage, e
 
 ### Storage migration and release
 The development build verifies the encrypted database against the old history before removing the old database. Test on a backed-up device before production upgrade. SQLCipher keys are device-bound; use independent backups for portability. CI runs Flutter tests, Android lint/JVM tests, APK permission verification and instrumentation on Android API 26/35. Signed releases require the owner's upload key and must not be tagged before validation.
+
+### Portable encrypted backup
+Settings offers password-protected `.ntbk` backup and merge restore (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations, 32 MiB compressed limit). Keep the password safely; it is not recoverable. Plain JSON/CSV/ZIP remain available with an explicit warning. Device test gates still apply.

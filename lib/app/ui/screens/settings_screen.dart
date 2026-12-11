@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nottik/app/ui/theme/app_theme.dart';
 import 'package:nottik/app/bridge/pigeon.dart';
+import 'package:nottik/app/bridge/local_tools.dart';
 import 'package:nottik/app/ui/screens/local_tools_screen.dart';
 import 'package:nottik/app/utils/logger.dart';
 import 'package:share_plus/share_plus.dart';
@@ -169,6 +170,26 @@ class SettingsScreen extends ConsumerWidget {
                 const Divider(height: 1),
                 _buildSettingsTile(
                   context: context,
+                  icon: Icons.lock_outline,
+                  iconColor: const Color(0xFF10B981),
+                  title: locale.languageCode == 'fa'
+                      ? 'پشتیبان رمزنگاری‌شده'
+                      : 'Encrypted backup',
+                  onTap: () => _encryptedArchive(context, false),
+                ),
+                const Divider(height: 1),
+                _buildSettingsTile(
+                  context: context,
+                  icon: Icons.lock_open_rounded,
+                  iconColor: const Color(0xFF6366F1),
+                  title: locale.languageCode == 'fa'
+                      ? 'بازیابی پشتیبان رمزنگاری‌شده'
+                      : 'Restore encrypted backup',
+                  onTap: () => _encryptedArchive(context, true),
+                ),
+                const Divider(height: 1),
+                _buildSettingsTile(
+                  context: context,
                   icon: Icons.restore_rounded,
                   iconColor: const Color(0xFF6366F1),
                   title: locale.languageCode == 'fa'
@@ -232,6 +253,30 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _encryptedArchive(BuildContext context, bool restore) async {
+    final fa = Localizations.localeOf(context).languageCode == 'fa';
+    final password = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _ArchivePasswordDialog(restore: restore, fa: fa),
+    );
+    if (password == null || !context.mounted) return;
+    try {
+      await LocalTools.encryptedArchive(restore, password);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fa ? 'عملیات موفق بود.' : 'Operation completed.')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fa ? 'عملیات ناموفق بود؛ رمز و اندازه فایل را بررسی کنید.' : 'Operation failed; check password and archive size.')),
+        );
+      }
+    }
   }
 
   Future<void> _export(BuildContext context, String type) async {
@@ -461,4 +506,79 @@ class SettingsScreen extends ConsumerWidget {
       },
     );
   }
+}
+
+
+class _ArchivePasswordDialog extends StatefulWidget {
+  const _ArchivePasswordDialog({required this.restore, required this.fa});
+
+  final bool restore;
+  final bool fa;
+
+  @override
+  State<_ArchivePasswordDialog> createState() => _ArchivePasswordDialogState();
+}
+
+class _ArchivePasswordDialogState extends State<_ArchivePasswordDialog> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  final _form = GlobalKey<FormState>();
+
+  String t(String fa, String en) => widget.fa ? fa : en;
+
+  @override
+  void dispose() {
+    _password.clear();
+    _confirm.clear();
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(t('رمز فایل پشتیبان', 'Backup password')),
+    content: Form(
+      key: _form,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(t('حداکثر ۳۲ مگابایت؛ رمز قابل بازیابی نیست.', 'Limit: 32 MiB compressed; password cannot be recovered.')),
+            TextFormField(
+              controller: _password,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: InputDecoration(labelText: t('رمز عبور', 'Password')),
+              validator: (value) => value == null || value.length < 12 || value.length > 128
+                  ? t('۱۲ تا ۱۲۸ نویسه وارد کنید', 'Use 12–128 characters')
+                  : null,
+            ),
+            if (!widget.restore)
+              TextFormField(
+                controller: _confirm,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: InputDecoration(labelText: t('تکرار رمز', 'Confirm password')),
+                validator: (value) => value != _password.text ? t('رمزها یکسان نیستند', 'Passwords differ') : null,
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(t('لغو', 'Cancel')),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) Navigator.pop(context, _password.text);
+        },
+        child: Text(t('ادامه', 'Continue')),
+      ),
+    ],
+  );
 }

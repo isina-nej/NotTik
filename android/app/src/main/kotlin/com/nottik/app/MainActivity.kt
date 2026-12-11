@@ -59,6 +59,18 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                 when (call.method) {
                     "lockStatus" -> result.success(privacyLock.enabled)
                     "setLock" -> privacyLock.change(call.argument<Boolean>("enabled") == true, result)
+                    "encryptedBackup", "encryptedRestore" -> {
+                        val password = call.argument<String>("password")?.toCharArray()
+                        if (password == null || password.size !in 12..128) {
+                            password?.fill('\u0000')
+                            result.error("password", "Password must contain 12–128 characters", null)
+                        } else {
+                            beginExport(if (call.method == "encryptedBackup") "secure" else "restore_secure", password) {
+                                if (it.isSuccess) result.success(null)
+                                else result.error("archive", "Backup or restore failed", null)
+                            }
+                        }
+                    }
                     else -> {
                         if (!privacyLock.canAccess) { result.error("locked", "Unlock NotTik", null); return@setMethodCallHandler }
                         scope.launch {
@@ -134,6 +146,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         eventsChannel?.setStreamHandler(null)
         toolsChannel?.setMethodCallHandler(null)
         privacyLock.destroy()
+        exportPassword?.fill('\u0000')
         scope.cancel()
         super.onDestroy()
     }
@@ -404,73 +417,71 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     }
 
     private var currentExportType: String? = null
+    private var exportPassword: CharArray? = null
     private var exportCallback: ((Result<Unit>) -> Unit)? = null
 
-    override fun exportData(type: String, callback: (Result<Unit>) -> Unit) {
-        if (!privacyLock.canAccess) { callback(Result.failure(SecurityException("Unlock NotTik"))); return }
-        if (type !in setOf("json", "zip", "csv", "restore")) {
-            callback(Result.failure(IllegalArgumentException("Unsupported export type")))
-            return
-        }
-        if (exportCallback != null) {
-            callback(Result.failure(IllegalStateException("Export already in progress")))
+    override fun exportData(type: String, callback: (Result<Unit>) -> Unit) =
+        beginExport(type, null, callback)
+
+    private fun beginExport(type: String, password: CharArray?, callback: (Result<Unit>) -> Unit) {
+        if (!privacyLock.canAccess || exportCallback != null ||
+            type !in setOf("json", "zip", "csv", "restore", "secure", "restore_secure") ||
+            (type in setOf("secure", "restore_secure") && password == null)) {
+            password?.fill('\u0000')
+            callback(Result.failure(IllegalStateException("Export unavailable")))
             return
         }
         currentExportType = type
+        exportPassword = password
         exportCallback = callback
-        
-        val intent = Intent(if (type == "restore") Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+        val intent = Intent(if (type.startsWith("restore")) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             when (type) {
-                "json" -> {
-                    setType("application/json")
-                    putExtra(Intent.EXTRA_TITLE, "nottik_export.json")
-                }
+                "json" -> { setType("application/json"); putExtra(Intent.EXTRA_TITLE, "nottik_export.json") }
+                "csv" -> { setType("text/csv"); putExtra(Intent.EXTRA_TITLE, "nottik_export.csv") }
+                "zip" -> { setType("application/zip"); putExtra(Intent.EXTRA_TITLE, "nottik_backup.zip") }
+                "secure" -> { setType("application/octet-stream"); putExtra(Intent.EXTRA_TITLE, "nottik_backup.ntbk") }
                 "restore" -> setType("application/zip")
-                "csv" -> {
-                    setType("text/csv")
-                    putExtra(Intent.EXTRA_TITLE, "nottik_export.csv")
-                }
-                "zip" -> {
-                    setType("application/zip")
-                    putExtra(Intent.EXTRA_TITLE, "nottik_backup.zip")
-                }
+                "restore_secure" -> setType("*/*")
             }
         }
-        try { startActivityForResult(intent, 1001) } catch (e: Exception) {
-            currentExportType = null
-            exportCallback = null
-            callback(Result.failure(e))
-        }
+        try { startActivityForResult(intent, 1001) }
+        catch (e: Exception) { finishExport(Result.failure(e)) }
+    }
+
+    private fun finishExport(result: Result<Unit>) {
+        val callback = exportCallback
+        exportPassword?.fill('\u0000')
+        exportPassword = null
+        exportCallback = null
+        currentExportType = null
+        callback?.invoke(result)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (privacyLock.onActivityResult(requestCode, resultCode)) return
-        if (requestCode == 1001 && resultCode == android.app.Activity.RESULT_OK) {
-            data?.data?.let { uri ->
-                scope.launch {
-                    val type = currentExportType
-                    if (type == "json") {
-                        val res = com.nottik.app.utils.ExportUtils.exportToJson(this@MainActivity, uri)
-                        exportCallback?.invoke(res)
-                    } else if (type == "csv") {
-                        exportCallback?.invoke(com.nottik.app.utils.ExportUtils.exportToCsv(this@MainActivity, uri))
-                    } else if (type == "restore") {
-                        exportCallback?.invoke(com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri))
-                    } else if (type == "zip") {
-                        val res = com.nottik.app.utils.ExportUtils.backupDatabaseToZip(this@MainActivity, uri)
-                        exportCallback?.invoke(res)
-                    }
-                    exportCallback = null
-                    currentExportType = null
-                }
-            }
+        if (requestCode != 1001) return
+        val uri = data?.data
+        if (resultCode != android.app.Activity.RESULT_OK || uri == null) {
+            finishExport(Result.failure(Exception("User cancelled")))
+            return
         }
-        if (requestCode == 1001 && (resultCode != android.app.Activity.RESULT_OK || data?.data == null)) {
-            exportCallback?.invoke(Result.failure(Exception("User cancelled")))
-            exportCallback = null
-            currentExportType = null
+        scope.launch {
+            try {
+                val result = when (currentExportType) {
+                    "json" -> com.nottik.app.utils.ExportUtils.exportToJson(this@MainActivity, uri)
+                    "csv" -> com.nottik.app.utils.ExportUtils.exportToCsv(this@MainActivity, uri)
+                    "zip" -> com.nottik.app.utils.ExportUtils.backupDatabaseToZip(this@MainActivity, uri)
+                    "secure" -> com.nottik.app.utils.ExportUtils.encryptedBackup(this@MainActivity, uri, requireNotNull(exportPassword))
+                    "restore" -> com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri)
+                    "restore_secure" -> com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri, requireNotNull(exportPassword))
+                    else -> Result.failure(IllegalStateException("Missing export operation"))
+                }
+                finishExport(result)
+            } catch (e: CancellationException) {
+                finishExport(Result.failure(e)); throw e
+            } catch (e: Exception) { finishExport(Result.failure(e)) }
         }
     }
 }
