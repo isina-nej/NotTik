@@ -2,10 +2,9 @@ import 'package:flutter/services.dart';
 
 class LocalTools {
   static const _channel = MethodChannel('nottik/local_tools');
-  static final changes = const EventChannel('nottik/changes')
-      .receiveBroadcastStream()
-      .where((event) => event is String)
-      .cast<String>();
+  static final changes = const EventChannel(
+    'nottik/changes',
+  ).receiveBroadcastStream().where((event) => event is String).cast<String>();
 
   static Future<bool> lockStatus() async =>
       await _channel.invokeMethod<bool>('lockStatus') ?? false;

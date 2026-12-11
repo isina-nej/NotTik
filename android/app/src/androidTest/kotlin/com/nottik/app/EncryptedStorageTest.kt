@@ -22,6 +22,9 @@ import java.util.UUID
 class EncryptedStorageTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    private inline fun <T> AppDatabase.useDb(block: (AppDatabase) -> T): T =
+        try { block(this) } finally { close() }
+
     @Test fun v4MigrationAndEncryptedCopyPreserveHistoryAndFts() = runBlocking(Dispatchers.IO) {
         System.loadLibrary("sqlcipher")
         val prefix = "test-" + UUID.randomUUID().toString()
@@ -40,7 +43,7 @@ class EncryptedStorageTest {
             appIconPath = null
         )
         try {
-            AppDatabase.open(context, oldName, staging = true).use { db ->
+            AppDatabase.open(context, oldName, staging = true).useDb { db ->
                 db.notificationDao().insertRecord(record)
                 db.notificationDao().insertRevision(revision)
                 db.appMetadataDao().insertAppMetadata(AppMetadata("test.example", "Example", false, 90))
@@ -58,13 +61,13 @@ class EncryptedStorageTest {
                 db.execSQL("DROP TABLE notification_search")
                 db.version = 4
             }
-            AppDatabase.open(context, oldName, staging = true).use { source ->
+            AppDatabase.open(context, oldName, staging = true).useDb { source ->
                 val dao = source.notificationDao()
                 assertEquals(record, dao.getRecordById(81))
                 assertEquals(listOf(revision), dao.getRevisionsByRecordId(81))
                 assertEquals(1, dao.getHistoryPreviewPaginated(0, 20, "سلام hell", null,
                     SearchTerms.prefixQuery("سلام hell")).size)
-                AppDatabase.open(context, newName, passphrase, staging = true).use { target ->
+                AppDatabase.open(context, newName, passphrase, staging = true).useDb { target ->
                     AppDatabase.copyAndVerify(source, target)
                 }
             }
@@ -74,7 +77,7 @@ class EncryptedStorageTest {
                 input.read(head)
                 head.contentEquals("SQLite format 3\u0000".toByteArray())
             })
-            AppDatabase.open(context, newName, passphrase).use { db ->
+            AppDatabase.open(context, newName, passphrase).useDb { db ->
                 val dao = db.notificationDao()
                 assertEquals(record, dao.getRecordById(81))
                 assertEquals(1, dao.getHistoryPreviewPaginated(0, 20, "hell", null,
@@ -86,7 +89,7 @@ class EncryptedStorageTest {
             }
             val wrong = ByteArray(32).also { SecureRandom().nextBytes(it) }
             try {
-                AppDatabase.open(context, newName, wrong).use { db ->
+                AppDatabase.open(context, newName, wrong).useDb { db ->
                     var rejected = false
                     try { db.notificationDao().recordCount() } catch (_: Exception) { rejected = true }
                     assertTrue("Wrong key must fail", rejected)

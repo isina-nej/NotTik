@@ -68,7 +68,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     final historyAsync = ref.watch(notificationHistoryProvider);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasUpdates = ref.read(notificationHistoryProvider.notifier).hasUpdates;
+    final hasUpdates = ref
+        .read(notificationHistoryProvider.notifier)
+        .hasUpdates;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -153,23 +155,30 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
         children: [
           if (hasUpdates)
             TextButton(
-              onPressed: () => ref.read(notificationHistoryProvider.notifier).refresh(),
-              child: Text(Localizations.localeOf(context).languageCode == 'fa' ? 'اعلان‌های جدید؛ تازه‌سازی' : 'New notifications · refresh'),
+              onPressed: () =>
+                  ref.read(notificationHistoryProvider.notifier).refresh(),
+              child: Text(
+                Localizations.localeOf(context).languageCode == 'fa'
+                    ? 'اعلان‌های جدید؛ تازه‌سازی'
+                    : 'New notifications · refresh',
+              ),
             ),
-          Expanded(child: TabBarView(
-        controller: _tabController,
-        children: [
-          Builder(builder: (_) => _buildListView(historyAsync, l10n)),
-          Builder(
-            builder: (_) =>
-                _buildListView(historyAsync, l10n, filterType: 'apps'),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                Builder(builder: (_) => _buildListView(historyAsync, l10n)),
+                Builder(
+                  builder: (_) =>
+                      _buildListView(historyAsync, l10n, filterType: 'apps'),
+                ),
+                Builder(
+                  builder: (_) =>
+                      _buildListView(historyAsync, l10n, filterType: 'people'),
+                ),
+              ],
+            ),
           ),
-          Builder(
-            builder: (_) =>
-                _buildListView(historyAsync, l10n, filterType: 'people'),
-          ),
-        ],
-      )),
         ],
       ),
     );

@@ -36,7 +36,9 @@ class _VaultImageState extends State<VaultImage> {
   @override
   void initState() {
     super.initState();
-    _changes = LocalTools.changes.where((signal) => signal == 'unlock').listen((_) {
+    _changes = LocalTools.changes.where((signal) => signal == 'unlock').listen((
+      _,
+    ) {
       if (mounted) setState(() => _image = _load());
     }, onError: (Object _) {});
   }
