@@ -48,9 +48,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     final tab = _tabController.index;
     if (_lastTab == tab) return;
     _lastTab = tab;
-    ref.read(notificationHistoryProvider.notifier).setCategory(
-      switch (tab) { 1 => '__apps', 2 => '__people', _ => null },
-    );
+    ref.read(notificationHistoryProvider.notifier).setCategory(switch (tab) {
+      1 => '__apps',
+      2 => '__people',
+      _ => null,
+    });
   }
 
   @override
@@ -208,7 +210,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
           return Center(child: Text(l10n.emptyFilteredHistory));
         }
 
-        final canLoadMore = ref.read(notificationHistoryProvider.notifier).hasMore;
+        final canLoadMore = ref
+            .read(notificationHistoryProvider.notifier)
+            .hasMore;
 
         return RefreshIndicator(
           onRefresh: () =>

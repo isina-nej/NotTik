@@ -9,7 +9,8 @@ class RetentionSettingsNotifier extends Notifier<RetentionPeriod> {
   @override
   RetentionPeriod build() {
     _load();
-    return RetentionPeriod.forever; // Do not delete until the user chooses a policy
+    return RetentionPeriod
+        .forever; // Do not delete until the user chooses a policy
   }
 
   Future<void> _load() async {

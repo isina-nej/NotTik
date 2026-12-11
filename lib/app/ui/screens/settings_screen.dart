@@ -205,14 +205,20 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(fa ? 'خروجی اطلاعات حساس' : 'Export sensitive data'),
-        content: Text(fa
-            ? 'این فایل رمزنگاری نشده و ممکن است شامل پیام‌های خصوصی باشد. مقصد امن و محلی انتخاب کنید.'
-            : 'This unencrypted file may contain private messages. Choose a safe local destination.'),
+        content: Text(
+          fa
+              ? 'این فایل رمزنگاری نشده و ممکن است شامل پیام‌های خصوصی باشد. مقصد امن و محلی انتخاب کنید.'
+              : 'This unencrypted file may contain private messages. Choose a safe local destination.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false),
-              child: Text(fa ? 'لغو' : 'Cancel')),
-          TextButton(onPressed: () => Navigator.pop(dialog, true),
-              child: Text(fa ? 'ادامه' : 'Continue')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(fa ? 'لغو' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(fa ? 'ادامه' : 'Continue'),
+          ),
         ],
       ),
     );
@@ -220,15 +226,19 @@ class SettingsScreen extends ConsumerWidget {
     try {
       await NotificationBridge().exportData(type);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(fa ? 'خروجی ذخیره شد.' : 'Export saved.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fa ? 'خروجی ذخیره شد.' : 'Export saved.')),
+        );
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(fa ? 'خروجی لغو شد یا خطا داشت.' : 'Export cancelled or failed.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              fa ? 'خروجی لغو شد یا خطا داشت.' : 'Export cancelled or failed.',
+            ),
+          ),
+        );
       }
     }
   }
