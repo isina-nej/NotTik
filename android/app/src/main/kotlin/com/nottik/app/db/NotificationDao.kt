@@ -31,13 +31,16 @@ interface NotificationDao {
     @Insert
     suspend fun insertRevision(revision: NotificationRevision): Long
 
-    @Query("SELECT * FROM notification_records WHERE notification_key = :key LIMIT 1")
+    @Query("SELECT * FROM notification_records WHERE notification_key = :key ORDER BY id DESC LIMIT 1")
     suspend fun getRecordByKey(key: String): NotificationRecord?
 
     @Query("UPDATE notification_records SET last_update_time = :updateTime, is_removed = :isRemoved, removal_reason = :removalReason WHERE id = :id")
     suspend fun updateRecordStatus(id: Long, updateTime: Long, isRemoved: Boolean, removalReason: Int?)
 
-    @Query("SELECT content_hash FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC LIMIT 1")
+    @Query("UPDATE notification_records SET sender_name = :sender WHERE id = :id")
+    suspend fun updateSender(id: Long, sender: String?)
+
+    @Query("SELECT content_hash FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestRevisionHash(recordId: Long): String?
 
     @Query("SELECT * FROM notification_revisions WHERE parent_record_id = :recordId ORDER BY capture_timestamp DESC LIMIT 1")
@@ -59,7 +62,7 @@ interface NotificationDao {
           )
         )
         AND (:category IS NULL OR custom_category = :category)
-        ORDER BY last_update_time DESC 
+        ORDER BY last_update_time DESC, id DESC 
         LIMIT :limit OFFSET :offset
     """)
     suspend fun getHistoryPaginated(offset: Long, limit: Long, searchQuery: String?, category: String?): List<NotificationRecord>
@@ -80,7 +83,7 @@ interface NotificationDao {
           SELECT latest.id
           FROM notification_revisions latest
           WHERE latest.parent_record_id = r.id
-          ORDER BY latest.capture_timestamp DESC
+          ORDER BY latest.capture_timestamp DESC, latest.id DESC
           LIMIT 1
         )
         WHERE r.is_group_summary = 0
@@ -97,7 +100,7 @@ interface NotificationDao {
           )
         )
         AND (:category IS NULL OR r.custom_category = :category)
-        ORDER BY r.last_update_time DESC
+        ORDER BY r.last_update_time DESC, r.id DESC
         LIMIT :limit OFFSET :offset
     """)
     suspend fun getHistoryPreviewPaginated(
@@ -134,8 +137,11 @@ interface NotificationDao {
     @Query("SELECT media_path FROM notification_revisions WHERE parent_record_id IN (:recordIds) AND media_path IS NOT NULL")
     suspend fun getMediaPathsForRecords(recordIds: List<Long>): List<String?>
     
-    @Query("SELECT media_path FROM notification_revisions WHERE media_path IS NOT NULL")
+    @Query("SELECT media_path FROM notification_revisions WHERE media_path IS NOT NULL UNION SELECT large_icon_path FROM notification_revisions WHERE large_icon_path IS NOT NULL UNION SELECT big_picture_path FROM notification_revisions WHERE big_picture_path IS NOT NULL UNION SELECT app_icon_path FROM notification_revisions WHERE app_icon_path IS NOT NULL")
     suspend fun getAllMediaPaths(): List<String?>
+
+    @Query("SELECT * FROM notification_records WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun exportPage(afterId: Long, limit: Int): List<NotificationRecord>
 
     @Query("DELETE FROM notification_records WHERE package_name = :packageName AND last_update_time < :cutoffTime")
     suspend fun deleteOldRecordsForApp(packageName: String, cutoffTime: Long)

@@ -18,6 +18,8 @@ import androidx.work.WorkManager
 import com.nottik.app.worker.CleanupWorker
 import com.nottik.app.utils.NativeLogger
 import java.util.concurrent.TimeUnit
+import com.nottik.app.utils.DataGuard
+import kotlinx.coroutines.sync.withLock
 
 class MainActivity : FlutterActivity(), NotificationBridge {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
@@ -25,6 +27,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         NativeLogger.init(applicationContext)
         NativeLogger.info("MainActivity", "Flutter Engine configured")
         
@@ -59,16 +62,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
 
     override fun requestRebind() {
         val component = ComponentName(this, NottikNotificationListener::class.java)
-        packageManager.setComponentEnabledSetting(
-            component,
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
-        packageManager.setComponentEnabledSetting(
-            component,
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
+        android.service.notification.NotificationListenerService.requestRebind(component)
     }
 
     override fun getListenerDiagnostics(callback: (Result<ListenerDiagnostics>) -> Unit) {
@@ -230,7 +224,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     override fun getAllAppMetadata(callback: (Result<List<NativeAppMetadata?>>) -> Unit) {
         scope.launch {
             try {
-                val metadataList = withContext(Dispatchers.IO) {
+                val metadataList = withContext(Dispatchers.IO) { DataGuard.mutex.withLock {
                     // Backfill metadata from captured notifications so Apps tab is never empty
                     // just because user never toggled logging.
                     val packages = database.notificationDao().getDistinctPackages()
@@ -248,7 +242,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                         }
                     }
                     database.appMetadataDao().getAllAppMetadata()
-                }
+                } }
                 callback(Result.success(metadataList.map { meta ->
                     NativeAppMetadata(
                         packageName = meta.packageName,
@@ -288,7 +282,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     override fun setAppLoggingStatus(packageName: String, enabled: Boolean, callback: (Result<Unit>) -> Unit) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) { DataGuard.mutex.withLock {
                     val existing = database.appMetadataDao().getAppMetadata(packageName)
                     if (existing != null) {
                         database.appMetadataDao().updateLoggingStatus(packageName, enabled)
@@ -300,7 +294,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                             )
                         )
                     }
-                }
+                } }
                 callback(Result.success(Unit))
             } catch (e: Exception) {
                 callback(Result.failure(e))
