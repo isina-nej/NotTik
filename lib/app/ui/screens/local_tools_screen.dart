@@ -93,7 +93,10 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
     appBar: AppBar(
       title: Text(t('حریم خصوصی و آمار', 'Privacy & insights')),
       actions: [
-        IconButton(onPressed: _busy ? null : _reload, icon: const Icon(Icons.refresh)),
+        IconButton(
+          onPressed: _busy ? null : _reload,
+          icon: const Icon(Icons.refresh),
+        ),
       ],
     ),
     body: ListView(
@@ -104,7 +107,10 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
           builder: (context, snap) => SwitchListTile(
             title: Text(t('قفل برنامه', 'App lock')),
             subtitle: Text(
-              t('اثر انگشت یا رمز قفل دستگاه', 'Biometric or device PIN/password'),
+              t(
+                'اثر انگشت یا رمز قفل دستگاه',
+                'Biometric or device PIN/password',
+              ),
             ),
             value: snap.data ?? false,
             onChanged: _busy || !snap.hasData
@@ -122,42 +128,62 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
             if (snap.hasError) {
               return Text(t('خواندن داده ناموفق بود', 'Could not load data'));
             }
-            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            if (!snap.hasData)
+              return const Center(child: CircularProgressIndicator());
             final data = snap.data!;
             final days = rows(data['days']);
             final apps = rows(data['apps']);
             final allApps = rows(data['allApps']);
             final categories = rows(data['categories']);
-            final maximum = days.fold<num>(1, (m, r) =>
-                (r['count'] as num) > m ? r['count'] as num : m);
+            final maximum = days.fold<num>(
+              1,
+              (m, r) => (r['count'] as num) > m ? r['count'] as num : m,
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 heading(t('فضای ذخیره‌سازی', 'Storage')),
                 Text('${t('اعلان‌ها', 'Records')}: ${data['records']}'),
                 Text('${t('نسخه‌ها', 'Revisions')}: ${data['revisions']}'),
-                Text('${t('دیتابیس', 'Database')}: ${size(data['databaseBytes'])}'),
+                Text(
+                  '${t('دیتابیس', 'Database')}: ${size(data['databaseBytes'])}',
+                ),
                 Text('${t('تصاویر', 'Media')}: ${size(data['mediaBytes'])}'),
                 OutlinedButton(
-                  onPressed: _busy ? null : () => _perform(() async {
-                    await LocalTools.prune();
-                    if (mounted) _reload();
-                  }),
-                  child: Text(t('پاکسازی فایل‌های بدون ارجاع', 'Clean unreferenced files')),
+                  onPressed: _busy
+                      ? null
+                      : () => _perform(() async {
+                          await LocalTools.prune();
+                          if (mounted) _reload();
+                        }),
+                  child: Text(
+                    t(
+                      'پاکسازی فایل‌های بدون ارجاع',
+                      'Clean unreferenced files',
+                    ),
+                  ),
                 ),
                 heading(t('هفت روز اخیر', 'Last seven days')),
                 for (final day in days) ...[
                   Text('${day['day']}  ·  ${day['count']}'),
-                  LinearProgressIndicator(value: (day['count'] as num).toDouble() / maximum),
+                  LinearProgressIndicator(
+                    value: (day['count'] as num).toDouble() / maximum,
+                  ),
                   const SizedBox(height: 8),
                 ],
                 if (days.isEmpty) Text(t('بدون داده', 'No data')),
                 heading(t('برنامه‌های پرتکرار', 'Top apps')),
                 for (final app in apps.take(10))
-                  ListTile(title: Text('${app['name']}'), trailing: Text('${app['count']}')),
+                  ListTile(
+                    title: Text('${app['name']}'),
+                    trailing: Text('${app['count']}'),
+                  ),
                 heading(t('دسته‌ها', 'Android categories')),
                 for (final cat in categories.take(12))
-                  ListTile(title: Text('${cat['category']}'), trailing: Text('${cat['count']}')),
+                  ListTile(
+                    title: Text('${cat['category']}'),
+                    trailing: Text('${cat['count']}'),
+                  ),
                 heading(t('مدیریت تاریخچه برنامه‌ها', 'Manage app history')),
                 for (final app in allApps)
                   ListTile(
@@ -165,7 +191,9 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
                     subtitle: Text('${app['count']}'),
                     trailing: IconButton(
                       tooltip: t('حذف تاریخچه', 'Delete history'),
-                      onPressed: _busy ? null : () => _delete(app['package'] as String),
+                      onPressed: _busy
+                          ? null
+                          : () => _delete(app['package'] as String),
                       icon: const Icon(Icons.delete_outline),
                     ),
                   ),
@@ -178,20 +206,28 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
           },
         ),
         heading(t('خلاصه محلی', 'Local digest')),
-        Text(t(
-          'انتخاب حداکثر پنج گزیده از اعلان‌های ۲۴ ساعت اخیر، بدون هوش مصنوعی ابری.',
-          'Ranks up to five original excerpts from the last 24 hours, without cloud AI.',
-        )),
+        Text(
+          t(
+            'انتخاب حداکثر پنج گزیده از اعلان‌های ۲۴ ساعت اخیر، بدون هوش مصنوعی ابری.',
+            'Ranks up to five original excerpts from the last 24 hours, without cloud AI.',
+          ),
+        ),
         FilledButton.tonal(
-          onPressed: _busy ? null : () => _perform(() async {
-            final result = await LocalTools.digest();
-            if (mounted) setState(() => _digest = result);
-          }),
+          onPressed: _busy
+              ? null
+              : () => _perform(() async {
+                  final result = await LocalTools.digest();
+                  if (mounted) setState(() => _digest = result);
+                }),
           child: Text(t('ساخت خلاصه', 'Generate digest')),
         ),
         for (final entry in rows(_digest))
-          ListTile(title: Text('${entry['app']}'), subtitle: Text('${entry['text']}')),
-        if (_digest != null && _digest!.isEmpty) Text(t('بدون داده', 'No data')),
+          ListTile(
+            title: Text('${entry['app']}'),
+            subtitle: Text('${entry['text']}'),
+          ),
+        if (_digest != null && _digest!.isEmpty)
+          Text(t('بدون داده', 'No data')),
       ],
     ),
   );

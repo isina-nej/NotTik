@@ -21,11 +21,23 @@ class DetailScreen extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(fa ? 'حذف اعلان و نسخه‌های آن؟' : 'Delete notification and revisions?'),
-        content: Text(fa ? 'این عملیات قابل بازگشت نیست.' : 'This cannot be undone.'),
+        title: Text(
+          fa
+              ? 'حذف اعلان و نسخه‌های آن؟'
+              : 'Delete notification and revisions?',
+        ),
+        content: Text(
+          fa ? 'این عملیات قابل بازگشت نیست.' : 'This cannot be undone.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(fa ? 'لغو' : 'Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(fa ? 'حذف' : 'Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(fa ? 'لغو' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(fa ? 'حذف' : 'Delete'),
+          ),
         ],
       ),
     );
@@ -37,7 +49,9 @@ class DetailScreen extends ConsumerWidget {
       context.pop();
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(fa ? 'حذف ناموفق بود' : 'Delete failed')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fa ? 'حذف ناموفق بود' : 'Delete failed')),
+        );
       }
     }
   }
@@ -60,8 +74,12 @@ class DetailScreen extends ConsumerWidget {
             actions: [
               IconButton(
                 icon: const Icon(Icons.delete_outline),
-                tooltip: Localizations.localeOf(context).languageCode == 'fa' ? 'حذف اعلان' : 'Delete notification',
-                onPressed: record.id == null ? null : () => _delete(context, ref),
+                tooltip: Localizations.localeOf(context).languageCode == 'fa'
+                    ? 'حذف اعلان'
+                    : 'Delete notification',
+                onPressed: record.id == null
+                    ? null
+                    : () => _delete(context, ref),
               ),
             ],
             title: Row(
