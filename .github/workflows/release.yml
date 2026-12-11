@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+      actions: read
 
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +43,132 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-
+
+      - name: Require successful CI for the exact release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f status=success -f per_page=50 \
+            --jq '.workflow_runs | map(select(.event == "push")) | length' \
+            | grep -Eq '^[1-9][0-9]*
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          # Strip leading 'v'
+          VERSION="${TAG#v}"
+          VERSION="${VERSION%%-rc*}"
+          # Build number: number of commits
+          BUILD=$(git rev-list --count HEAD)
+          echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD"     >> "$GITHUB_OUTPUT"
+
+      # ── Decode keystore from secret ──────────────────────────────
+      # Store your keystore as a base64 secret: KEYSTORE_BASE64
+      # Store keystore props as: KEY_ALIAS, KEY_PASSWORD, STORE_PASSWORD
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "Missing release signing secret"; exit 1; }
+          umask 077
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      - name: Release quality gates
+        run: |
+          dart format --set-exit-if-changed .
+          flutter analyze --no-fatal-infos
+          flutter test
+          cd android
+          ./gradlew :app:lintDebug :app:testDebugUnitTest --no-daemon
+
+      - name: Build release APK
+        env:
+          KEYSTORE_FILE: app/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          flutter build apk --release --no-pub \
+            --build-name=${{ steps.version.outputs.version }} \
+            --build-number=${{ steps.version.outputs.build }}
+
+      - name: Build signed Play bundle
+        env:
+          KEYSTORE_FILE: app/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: flutter build appbundle --release --no-pub --build-name=${{ steps.version.outputs.version }} --build-number=${{ steps.version.outputs.build }}
+
+      - name: Verify release APK signature
+        run: |
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -n "$SIGNER"
+          "$SIGNER" verify --verbose build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Verify release manifest has no network permission
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKA=$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)
+          test -n "$APKA"
+          "$APKA" manifest permissions "$APK" > /tmp/nottik-permissions.txt
+          if grep -F 'android.permission.INTERNET' /tmp/nottik-permissions.txt; then exit 1; fi
+
+      - name: Rename APK
+        run: |
+          mv build/app/outputs/flutter-apk/app-release.apk \
+             build/app/outputs/flutter-apk/nottik-${{ steps.version.outputs.tag }}.apk
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]' | sed -n '2p')
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" --no-merges)
+          else
+            CHANGES=$(git log --pretty=format:"- %s" --no-merges | head -30)
+          fi
+          echo "changes<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$CHANGES"     >> "$GITHUB_OUTPUT"
+          echo "EOF"          >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f android/app/release.jks
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NotTik ${{ steps.version.outputs.tag }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          draft: ${{ contains(steps.version.outputs.tag, '-rc') }}
+          prerelease: ${{ contains(steps.version.outputs.tag, '-rc') }}
+          body: |
+            ## 📦 NotTik ${{ steps.version.outputs.tag }}
+
+            ### تغییرات این نسخه
+            ${{ steps.changelog.outputs.changes }}
+
+            ---
+            **Build:** `${{ steps.version.outputs.build }}`  
+            **Flutter:** `${{ env.FLUTTER_VERSION }}`  
+            **minSdk:** 26 (Android 8.0+)
+
+            > ⚠️ برای نصب، ابتدا «نصب از منابع ناشناخته» را در تنظیمات فعال کنید.
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/nottik-${{ steps.version.outputs.tag }}.apk
+            build/app/outputs/bundle/release/app-release.aab
+ || {
+              echo "Release blocked: the exact tagged commit must pass push CI, including device tests."
+              exit 1
+            }
 
       - name: Extract version from tag
         id: version
