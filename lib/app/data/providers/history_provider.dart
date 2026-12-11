@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:nottik/app/bridge/pigeon.dart';
 
@@ -6,56 +8,78 @@ part 'history_provider.g.dart';
 @riverpod
 class NotificationHistory extends _$NotificationHistory {
   final NotificationBridge _bridge = NotificationBridge();
-
   String? _searchQuery;
   String? _category;
+  Timer? _debounce;
+  int _generation = 0;
+  bool _paging = false;
+  bool _hasMore = true;
+  bool get hasMore => _hasMore;
 
   @override
   FutureOr<List<NativeNotificationRecord>> build() async {
-    return _fetchPage(0);
+    ref.onDispose(() {
+      _generation++;
+      _debounce?.cancel();
+    });
+    final result = await _fetchPage(0);
+    _hasMore = result.hasMore ?? false;
+    return _items(result);
   }
 
+  List<NativeNotificationRecord> _items(PaginatedResult result) =>
+      result.items?.whereType<NativeNotificationRecord>().toList() ?? [];
+
   void setSearchQuery(String? query) {
-    _searchQuery = query?.isEmpty == true ? null : query;
-    refresh();
+    _searchQuery = query == null || query.trim().isEmpty ? null : query.trim();
+    _generation++;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      unawaited(refresh());
+    });
   }
 
   void setCategory(String? category) {
     _category = category?.isEmpty == true ? null : category;
-    refresh();
+    unawaited(refresh());
   }
 
-  Future<List<NativeNotificationRecord>> _fetchPage(int offset) async {
-    final result = await _bridge.getLatestHistory(
-      offset,
-      20,
-      _searchQuery,
-      _category,
-    );
-    return result.items?.whereType<NativeNotificationRecord>().toList() ?? [];
-  }
+  Future<PaginatedResult> _fetchPage(int offset) =>
+      _bridge.getLatestHistory(offset, 20, _searchQuery, _category);
 
   Future<void> loadMore() async {
-    if (state.isLoading || state.hasError) return;
-
-    final currentList = state.value ?? [];
-    // Keep previous rows visible while paging (no full-screen spinner).
+    if (_paging || !_hasMore || state.isLoading || state.hasError ||
+        (_debounce?.isActive ?? false)) {
+      return;
+    }
+    final generation = _generation;
+    final current = state.value ?? [];
+    _paging = true;
     try {
-      final newItems = await _fetchPage(currentList.length);
-      if (newItems.isEmpty) return;
-      state = AsyncData([...currentList, ...newItems]);
+      final result = await _fetchPage(current.length);
+      if (generation != _generation) return;
+      final seen = current.map((item) => item.id).toSet();
+      final added = _items(result).where((item) => seen.add(item.id)).toList();
+      _hasMore = (result.hasMore ?? false) && added.isNotEmpty;
+      state = AsyncData([...current, ...added]);
     } catch (e, st) {
-      state = AsyncError(e, st);
+      if (generation == _generation) state = AsyncError(e, st);
+    } finally {
+      _paging = false;
     }
   }
 
   Future<void> refresh() async {
+    _debounce?.cancel();
+    final generation = ++_generation;
     state = const AsyncLoading();
     try {
-      final items = await _fetchPage(0);
-      state = AsyncData(items);
+      final result = await _fetchPage(0);
+      if (generation != _generation) return;
+      _hasMore = result.hasMore ?? false;
+      state = AsyncData(_items(result));
     } catch (e, st) {
-      state = AsyncError(e, st);
+      if (generation == _generation) state = AsyncError(e, st);
     }
   }
 }

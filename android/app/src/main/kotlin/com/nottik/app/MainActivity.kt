@@ -318,6 +318,14 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     private var exportCallback: ((Result<Unit>) -> Unit)? = null
 
     override fun exportData(type: String, callback: (Result<Unit>) -> Unit) {
+        if (type !in setOf("json", "zip")) {
+            callback(Result.failure(IllegalArgumentException("Unsupported export type")))
+            return
+        }
+        if (exportCallback != null) {
+            callback(Result.failure(IllegalStateException("Export already in progress")))
+            return
+        }
         currentExportType = type
         exportCallback = callback
         
@@ -334,7 +342,11 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                 }
             }
         }
-        startActivityForResult(intent, 1001)
+        try { startActivityForResult(intent, 1001) } catch (e: Exception) {
+            currentExportType = null
+            exportCallback = null
+            callback(Result.failure(e))
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -354,7 +366,8 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                     currentExportType = null
                 }
             }
-        } else if (requestCode == 1001) {
+        }
+        if (requestCode == 1001 && (resultCode != android.app.Activity.RESULT_OK || data?.data == null)) {
             exportCallback?.invoke(Result.failure(Exception("User cancelled")))
             exportCallback = null
             currentExportType = null

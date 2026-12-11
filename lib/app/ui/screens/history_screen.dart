@@ -198,7 +198,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
           return Center(child: Text(l10n.emptyFilteredHistory));
         }
 
-        final canLoadMore = filterType == null && records.length >= 20;
+        final canLoadMore = filterType == null && ref.read(notificationHistoryProvider.notifier).hasMore;
 
         return RefreshIndicator(
           onRefresh: () =>

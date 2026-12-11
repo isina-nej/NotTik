@@ -3,93 +3,92 @@ package com.nottik.app.utils
 import android.content.Context
 import android.net.Uri
 import com.nottik.app.db.AppDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.sync.withLock
+import com.google.gson.Gson
+import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 object ExportUtils {
-    
-    suspend fun exportToJson(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val database = AppDatabase.getDatabase(context)
-            val dao = database.notificationDao()
-            
-            // Note: In a real app this should be paginated if huge, 
-            // for MVP we fetch all.
-            val records = dao.getHistoryPaginated(0, 5000, null, null)
-            
-            val jsonArray = JSONArray()
-            for (item in records) {
-                val obj = JSONObject()
-                obj.put("package", item.packageName)
-                obj.put("app_name", item.appName)
-                obj.put("post_time", item.postTime)
-                obj.put("channel_id", item.channelId)
-                
-                // Fetch revisions for this record
-                val revisions = dao.getRevisionsByRecordId(item.id)
-                val revisionsArray = JSONArray()
-                
-                for (rev in revisions) {
-                    val revObj = JSONObject()
-                    revObj.put("title", rev.title)
-                    revObj.put("text", rev.text)
-                    revObj.put("big_text", rev.bigText)
-                    revObj.put("capture_timestamp", rev.captureTimestamp)
-                    revisionsArray.put(revObj)
+    private val gson = Gson()
+
+    // Stream a versioned logical snapshot; no record limit and no raw WAL copying.
+    private suspend fun writeSnapshot(context: Context, output: OutputStream) {
+        val db = AppDatabase.getDatabase(context)
+        val dao = db.notificationDao()
+        val writer = output.bufferedWriter(Charsets.UTF_8)
+        writer.write("{\"format\":\"nottik-logical-v1\",\"apps\":")
+        writer.write(gson.toJson(db.appMetadataDao().getAllAppMetadata()))
+        writer.write(",\"records\":[")
+        var cursor = 0L
+        var first = true
+        while (true) {
+            val page = dao.exportPage(cursor, 100)
+            if (page.isEmpty()) break
+            for (record in page) {
+                if (!first) writer.write(",")
+                first = false
+                writer.write("{\"record\":")
+                writer.write(gson.toJson(record))
+                writer.write(",\"revisions\":[")
+                var firstRevision = true
+                for (revision in dao.getRevisionsByRecordId(record.id)) {
+                    if (!firstRevision) writer.write(",")
+                    firstRevision = false
+                    writer.write(gson.toJson(revision))
                 }
-                
-                obj.put("revisions", revisionsArray)
-                jsonArray.put(obj)
+                writer.write("]}")
+                cursor = record.id
             }
-            
-            context.contentResolver.openOutputStream(uri)?.use { outStream ->
-                outStream.write(jsonArray.toString(2).toByteArray(Charsets.UTF_8))
-            }
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+        writer.write("]}")
+        writer.flush()
     }
 
-    suspend fun backupDatabaseToZip(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val database = AppDatabase.getDatabase(context)
-            // Force checkpoint
-            database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
-
-            val dbFile = context.getDatabasePath("nottik_database")
-            
-            context.contentResolver.openOutputStream(uri)?.use { outStream ->
-                ZipOutputStream(outStream).use { zos ->
-                    if (dbFile.exists()) {
-                        zos.putNextEntry(ZipEntry(dbFile.name))
-                        dbFile.inputStream().use { it.copyTo(zos) }
-                        zos.closeEntry()
-                    }
-                    
-                    val walFile = context.getDatabasePath("nottik_database-wal")
-                    if (walFile.exists()) {
-                        zos.putNextEntry(ZipEntry(walFile.name))
-                        walFile.inputStream().use { it.copyTo(zos) }
-                        zos.closeEntry()
-                    }
-
-                    val shmFile = context.getDatabasePath("nottik_database-shm")
-                    if (shmFile.exists()) {
-                        zos.putNextEntry(ZipEntry(shmFile.name))
-                        shmFile.inputStream().use { it.copyTo(zos) }
-                        zos.closeEntry()
+    private suspend fun export(context: Context, uri: Uri, zip: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val snapshot = File.createTempFile("nottik-export-", ".tmp", context.cacheDir)
+            try {
+                DataGuard.mutex.withLock {
+                    snapshot.outputStream().use { file ->
+                        if (!zip) writeSnapshot(context, file)
+                        else ZipOutputStream(file).use { zos ->
+                            zos.putNextEntry(ZipEntry("history.json"))
+                            writeSnapshot(context, zos)
+                            zos.closeEntry()
+                            val paths = AppDatabase.getDatabase(context).notificationDao()
+                                .getAllMediaPaths().filterNotNull().distinct()
+                            val base = context.filesDir.canonicalFile
+                            for (path in paths) {
+                                val media = File(path).canonicalFile
+                                val folder = media.parentFile ?: continue
+                                if (folder.parentFile != base || folder.name !in setOf("media", "app_icons") ||
+                                    !media.isFile) continue
+                                zos.putNextEntry(ZipEntry("${folder.name}/${media.name}"))
+                                media.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                        }
                     }
                 }
+                val dest = context.contentResolver.openOutputStream(uri, "w")
+                    ?: error("Unable to open export destination")
+                dest.use { out -> snapshot.inputStream().use { it.copyTo(out) } }
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                snapshot.delete()
             }
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
-    }
+
+    suspend fun exportToJson(context: Context, uri: Uri): Result<Unit> = export(context, uri, false)
+
+    suspend fun backupDatabaseToZip(context: Context, uri: Uri): Result<Unit> = export(context, uri, true)
 }

@@ -134,9 +134,7 @@ class SettingsScreen extends ConsumerWidget {
                   iconColor: const Color(0xFF10B981),
                   title: l10n.exportTitle,
                   subtitle: l10n.exportDesc,
-                  onTap: () {
-                    NotificationBridge().exportData('json');
-                  },
+                  onTap: () => _export(context, 'json'),
                 ),
                 Divider(
                   height: 1,
@@ -150,9 +148,7 @@ class SettingsScreen extends ConsumerWidget {
                   iconColor: const Color(0xFFEF4444),
                   title: l10n.backupTitle,
                   subtitle: l10n.backupDesc,
-                  onTap: () {
-                    NotificationBridge().exportData('zip');
-                  },
+                  onTap: () => _export(context, 'zip'),
                 ),
                 Divider(
                   height: 1,
@@ -201,6 +197,40 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _export(BuildContext context, String type) async {
+    final fa = Localizations.localeOf(context).languageCode == 'fa';
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(fa ? 'خروجی اطلاعات حساس' : 'Export sensitive data'),
+        content: Text(fa
+            ? 'این فایل رمزنگاری نشده و ممکن است شامل پیام‌های خصوصی باشد. مقصد امن و محلی انتخاب کنید.'
+            : 'This unencrypted file may contain private messages. Choose a safe local destination.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false),
+              child: Text(fa ? 'لغو' : 'Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true),
+              child: Text(fa ? 'ادامه' : 'Continue')),
+        ],
+      ),
+    );
+    if (approved != true || !context.mounted) return;
+    try {
+      await NotificationBridge().exportData(type);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(fa ? 'خروجی ذخیره شد.' : 'Export saved.'),
+        ));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(fa ? 'خروجی لغو شد یا خطا داشت.' : 'Export cancelled or failed.'),
+        ));
+      }
+    }
   }
 
   Widget _buildSettingsTile({

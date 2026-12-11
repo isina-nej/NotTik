@@ -9,7 +9,7 @@ class RetentionSettingsNotifier extends Notifier<RetentionPeriod> {
   @override
   RetentionPeriod build() {
     _load();
-    return RetentionPeriod.days30; // Default value until loaded
+    return RetentionPeriod.forever; // Do not delete until the user chooses a policy
   }
 
   Future<void> _load() async {
@@ -18,7 +18,7 @@ class RetentionSettingsNotifier extends Notifier<RetentionPeriod> {
     if (value != null) {
       state = RetentionPeriod.values.firstWhere(
         (e) => e.toString() == value,
-        orElse: () => RetentionPeriod.days30,
+        orElse: () => RetentionPeriod.forever,
       );
     }
   }

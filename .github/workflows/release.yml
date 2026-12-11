@@ -49,6 +49,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           # Strip leading 'v'
           VERSION="${TAG#v}"
+          VERSION="${VERSION%%-rc*}"
           # Build number: number of commits
           BUILD=$(git rev-list --count HEAD)
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
@@ -59,17 +60,19 @@ jobs:
       # Store your keystore as a base64 secret: KEYSTORE_BASE64
       # Store keystore props as: KEY_ALIAS, KEY_PASSWORD, STORE_PASSWORD
       - name: Decode release keystore
-        if: ${{ env.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+          test -n "$KEYSTORE_BASE64" || { echo "Missing release signing secret"; exit 1; }
+          umask 077
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
 
       - name: flutter pub get
         run: flutter pub get
 
       - name: Build release APK
         env:
+          KEYSTORE_FILE: app/release.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -77,6 +80,14 @@ jobs:
           flutter build apk --release --no-pub \
             --build-name=${{ steps.version.outputs.version }} \
             --build-number=${{ steps.version.outputs.build }}
+
+      - name: Verify release manifest has no network permission
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKA=$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)
+          test -n "$APKA"
+          "$APKA" manifest permissions "$APK" > /tmp/nottik-permissions.txt
+          if grep -F 'android.permission.INTERNET' /tmp/nottik-permissions.txt; then exit 1; fi
 
       - name: Rename APK
         run: |

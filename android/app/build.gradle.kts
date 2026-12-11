@@ -13,6 +13,15 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
+fun signingValue(property: String, environment: String): String? =
+    (keystoreProperties.getProperty(property) ?: System.getenv(environment))?.takeIf { it.isNotBlank() }
+
+val releaseStore = signingValue("storeFile", "KEYSTORE_FILE")
+val releaseAlias = signingValue("keyAlias", "KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "KEY_PASSWORD")
+val releaseStorePassword = signingValue("storePassword", "STORE_PASSWORD")
+val hasReleaseSigning = listOf(releaseStore, releaseAlias, releaseKeyPassword, releaseStorePassword).all { it != null }
+
 android {
     namespace = "com.nottik.app"
     compileSdk = flutter.compileSdkVersion
@@ -32,22 +41,26 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val storeFilePath = keystoreProperties.getProperty("storeFile")
-                ?: error("Missing storeFile in android/key.properties for release signing")
-            keyAlias = keystoreProperties.getProperty("keyAlias")
-                ?: error("Missing keyAlias in android/key.properties for release signing")
-            keyPassword = keystoreProperties.getProperty("keyPassword")
-                ?: error("Missing keyPassword in android/key.properties for release signing")
-            storePassword = keystoreProperties.getProperty("storePassword")
-                ?: error("Missing storePassword in android/key.properties for release signing")
-            storeFile = rootProject.file(storeFilePath)
+        if (hasReleaseSigning) create("release") {
+            storeFile = rootProject.file(requireNotNull(releaseStore))
+            keyAlias = releaseAlias
+            keyPassword = releaseKeyPassword
+            storePassword = releaseStorePassword
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// Debug/lint/test work without secrets; release artifact tasks fail closed.
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "bundleRelease" || name == "packageRelease") {
+        doFirst {
+            check(hasReleaseSigning) { "Release signing credentials are required." }
         }
     }
 }
@@ -70,4 +83,5 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("com.google.code.gson:gson:2.10.1")
+    testImplementation("junit:junit:4.13.2")
 }
