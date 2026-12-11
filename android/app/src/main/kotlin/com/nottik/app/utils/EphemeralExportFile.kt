@@ -19,7 +19,7 @@ class EphemeralExportFile {
     private val authenticationKey = ByteArray(32).also { random.nextBytes(it) }
     private val iv = ByteArray(16).also { random.nextBytes(it) }
     private fun cipher(mode: Int) = Cipher.getInstance("AES/CTR/NoPadding").apply {
-        init(mode, SecretKeySpec(encryptionKey, "AES"), IvParameterSpec(iv))
+        init(mode, SecretKeySpec(encryptionKey, "AES"), IvParameterSpec(this@EphemeralExportFile.iv))
     }
     private fun mac() = Mac.getInstance("HmacSHA256").apply {
         init(SecretKeySpec(authenticationKey, "HmacSHA256"))
