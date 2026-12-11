@@ -1,0 +1,93 @@
+name: Publish test beta
+
+on:
+  push:
+    branches: [reliability-v1.1]
+    paths:
+      - ".github/workflows/publish-beta.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nottik-beta-1
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NOTTIK_BETA: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.4"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --debug --no-pub
+      - name: Verify isolated package and no network permission
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          APKA=$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)
+          test -n "$APKA"
+          test "$("$APKA" manifest application-id "$APK")" = "com.nottik.app.beta"
+          "$APKA" manifest permissions "$APK" > /tmp/permissions.txt
+          if grep -F 'android.permission.INTERNET' /tmp/permissions.txt; then exit 1; fi
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -n "$SIGNER"
+          "$SIGNER" verify --verbose "$APK"
+          mkdir -p dist
+          cp "$APK" dist/NotTik-v1.1.0-beta.1-debug.apk
+          cd dist
+          sha256sum NotTik-v1.1.0-beta.1-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nottik-beta-1
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/reliability-v1.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nottik-beta-1
+          path: dist
+      - name: Publish explicitly experimental GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          Experimental developer test build, not a stable release.
+          - Separate package: com.nottik.app.beta. Installs alongside the original.
+          - Debug-signed; not a production or Play Store build. Future debug builds may use a different key.
+          - Android 8+. Device migration and FTS tests have not been fully validated.
+          - Use synthetic/test notifications only, not sensitive or irreplaceable history.
+          - Do not uninstall the original app. This beta starts with its own empty data.
+          - SHA256SUMS.txt contains the APK checksum.
+
+          نسخه آزمایشی برای تست، نه نسخه پایدار. جداگانه نصب می‌شود و امضای تولید ندارد.
+          از اطلاعات آزمایشی استفاده کنید و نسخه اصلی را حذف نکنید.
+          EOF
+          gh release create v1.1.0-beta.1 NotTik-v1.1.0-beta.1-debug.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "NotTik v1.1.0 Beta 1 (test only)" --notes-file notes.md

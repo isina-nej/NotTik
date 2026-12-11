@@ -34,6 +34,7 @@ android {
 
     defaultConfig {
         applicationId = "com.nottik.app"
+        manifestPlaceholders["nottikLabel"] = "NotTik"
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = flutter.targetSdkVersion
@@ -51,6 +52,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (System.getenv("NOTTIK_BETA") == "true") {
+                applicationIdSuffix = ".beta"
+                versionNameSuffix = "-beta.1"
+                manifestPlaceholders["nottikLabel"] = "NotTik Beta"
+            }
+        }
         release {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
