@@ -146,7 +146,9 @@ class SettingsScreen extends ConsumerWidget {
                   context: context,
                   icon: Icons.table_chart_outlined,
                   iconColor: const Color(0xFF10B981),
-                  title: locale.languageCode == 'fa' ? 'خروجی CSV' : 'Export CSV',
+                  title: locale.languageCode == 'fa'
+                      ? 'خروجی CSV'
+                      : 'Export CSV',
                   onTap: () => _export(context, 'csv'),
                 ),
                 const Divider(height: 1),
@@ -222,11 +224,19 @@ class SettingsScreen extends ConsumerWidget {
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(type == 'restore' ? (fa ? 'بازیابی آرشیو' : 'Restore archive') : (fa ? 'خروجی اطلاعات حساس' : 'Export sensitive data')),
+        title: Text(
+          type == 'restore'
+              ? (fa ? 'بازیابی آرشیو' : 'Restore archive')
+              : (fa ? 'خروجی اطلاعات حساس' : 'Export sensitive data'),
+        ),
         content: Text(
           type == 'restore'
-              ? (fa ? 'فقط آرشیو معتبر خودتان را انتخاب کنید. اطلاعات فعلی حذف نمی‌شود.' : 'Choose your own trusted NotTik archive. Existing data will not be deleted.')
-              : (fa ? 'این فایل رمزنگاری نشده و ممکن است شامل پیام‌های خصوصی باشد. مقصد امن و محلی انتخاب کنید.' : 'This unencrypted file may contain private messages. Choose a safe local destination.'),
+              ? (fa
+                    ? 'فقط آرشیو معتبر خودتان را انتخاب کنید. اطلاعات فعلی حذف نمی‌شود.'
+                    : 'Choose your own trusted NotTik archive. Existing data will not be deleted.')
+              : (fa
+                    ? 'این فایل رمزنگاری نشده و ممکن است شامل پیام‌های خصوصی باشد. مقصد امن و محلی انتخاب کنید.'
+                    : 'This unencrypted file may contain private messages. Choose a safe local destination.'),
         ),
         actions: [
           TextButton(
@@ -245,7 +255,13 @@ class SettingsScreen extends ConsumerWidget {
       await NotificationBridge().exportData(type);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(type == 'restore' ? (fa ? 'آرشیو بازیابی شد.' : 'Archive restored.') : (fa ? 'خروجی ذخیره شد.' : 'Export saved.'))),
+          SnackBar(
+            content: Text(
+              type == 'restore'
+                  ? (fa ? 'آرشیو بازیابی شد.' : 'Archive restored.')
+                  : (fa ? 'خروجی ذخیره شد.' : 'Export saved.'),
+            ),
+          ),
         );
       }
     } catch (_) {
@@ -253,7 +269,9 @@ class SettingsScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              fa ? 'عملیات لغو شد یا خطا داشت.' : 'Operation cancelled or failed.',
+              fa
+                  ? 'عملیات لغو شد یا خطا داشت.'
+                  : 'Operation cancelled or failed.',
             ),
           ),
         );
