@@ -68,6 +68,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     final historyAsync = ref.watch(notificationHistoryProvider);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasUpdates = ref.read(notificationHistoryProvider.notifier).hasUpdates;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -148,7 +149,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
           ),
         ),
       ),
-      body: TabBarView(
+      body: Column(
+        children: [
+          if (hasUpdates)
+            TextButton(
+              onPressed: () => ref.read(notificationHistoryProvider.notifier).refresh(),
+              child: Text(Localizations.localeOf(context).languageCode == 'fa' ? 'اعلان‌های جدید؛ تازه‌سازی' : 'New notifications · refresh'),
+            ),
+          Expanded(child: TabBarView(
         controller: _tabController,
         children: [
           Builder(builder: (_) => _buildListView(historyAsync, l10n)),
@@ -160,6 +168,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
             builder: (_) =>
                 _buildListView(historyAsync, l10n, filterType: 'people'),
           ),
+        ],
+      )),
         ],
       ),
     );

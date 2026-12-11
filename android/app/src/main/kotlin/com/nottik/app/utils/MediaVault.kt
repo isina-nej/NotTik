@@ -34,7 +34,7 @@ object MediaVault {
 
     private fun encrypt(context: Context, file: File, source: InputStream) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, KeyVault.mediaKey(!hasEncrypted(context)))
+        cipher.init(Cipher.ENCRYPT_MODE, KeyVault.mediaKey { !hasEncrypted(context) })
         require(cipher.iv.size == 12)
         cipher.updateAAD(aad(file))
         val atomic = AtomicFile(file)
@@ -85,7 +85,7 @@ object MediaVault {
         val bytes = AtomicFile(file).readFully()
         require(bytes.copyOfRange(0, 4).contentEquals(magic))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, KeyVault.mediaKey(false), GCMParameterSpec(128, bytes.copyOfRange(4, 16)))
+        cipher.init(Cipher.DECRYPT_MODE, KeyVault.mediaKey { false }, GCMParameterSpec(128, bytes.copyOfRange(4, 16)))
         cipher.updateAAD(aad(file))
         return cipher.doFinal(bytes.copyOfRange(16, bytes.size))
     }

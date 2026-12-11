@@ -208,8 +208,8 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
         heading(t('خلاصه محلی', 'Local digest')),
         Text(
           t(
-            'انتخاب حداکثر پنج گزیده از اعلان‌های ۲۴ ساعت اخیر، بدون هوش مصنوعی ابری.',
-            'Ranks up to five original excerpts from the last 24 hours, without cloud AI.',
+            'گزینش حداکثر پنج اعلان اخیر و دسته‌بندی آزمایشی با مدل سبک محلی؛ بدون هوش مصنوعی ابری.',
+            'Ranks up to five original excerpts from the last 24 hours and suggests categories with a small local model. No cloud AI.',
           ),
         ),
         FilledButton.tonal(
@@ -223,7 +223,7 @@ class _LocalToolsScreenState extends ConsumerState<LocalToolsScreen> {
         ),
         for (final entry in rows(_digest))
           ListTile(
-            title: Text('${entry['app']}'),
+            title: Text('${entry['app']} · ${entry['category']}'),
             subtitle: Text('${entry['text']}'),
           ),
         if (_digest != null && _digest!.isEmpty)

@@ -18,10 +18,10 @@ object KeyVault {
     private const val MEDIA_ALIAS = "nottik.media.v1"
 
     @Synchronized
-    private fun key(alias: String, mayCreate: Boolean): SecretKey {
+    private fun key(alias: String, mayCreate: () -> Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        check(mayCreate) { "Existing encrypted data has no corresponding key" }
+        check(mayCreate()) { "Existing encrypted data has no corresponding key" }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(KeyGenParameterSpec.Builder(alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -41,7 +41,7 @@ object KeyVault {
             val wrapped = atomic.readFully()
             require(wrapped.size == 60)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(DB_ALIAS, false),
+            cipher.init(Cipher.DECRYPT_MODE, key(DB_ALIAS) { false },
                 GCMParameterSpec(128, wrapped.copyOfRange(0, 12)))
             cipher.updateAAD("nottik-db-v1".toByteArray())
             return cipher.doFinal(wrapped.copyOfRange(12, wrapped.size)).also { require(it.size == 32) }
@@ -49,7 +49,7 @@ object KeyVault {
         check(!encryptedExists) { "Database key is missing; existing encrypted database preserved" }
         val random = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(DB_ALIAS, true))
+        cipher.init(Cipher.ENCRYPT_MODE, key(DB_ALIAS) { true })
         cipher.updateAAD("nottik-db-v1".toByteArray())
         val bytes = cipher.iv + cipher.doFinal(random)
         require(bytes.size == 60)
@@ -65,5 +65,5 @@ object KeyVault {
         return random
     }
 
-    fun mediaKey(mayCreate: Boolean): SecretKey = key(MEDIA_ALIAS, mayCreate)
+    fun mediaKey(mayCreate: () -> Boolean): SecretKey = key(MEDIA_ALIAS, mayCreate)
 }

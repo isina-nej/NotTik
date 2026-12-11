@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nottik/app/bridge/local_tools.dart';
 
 /// Decodes encrypted images into memory only; never creates a plaintext image file.
 class VaultImage extends StatefulWidget {
@@ -29,6 +31,21 @@ class VaultImage extends StatefulWidget {
 class _VaultImageState extends State<VaultImage> {
   static const _channel = MethodChannel('nottik/local_tools');
   late Future<Uint8List?> _image = _load();
+  StreamSubscription<String>? _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = LocalTools.changes.where((signal) => signal == 'unlock').listen((_) {
+      if (mounted) setState(() => _image = _load());
+    }, onError: (Object _) {});
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
 
   Future<Uint8List?> _load() =>
       _channel.invokeMethod<Uint8List>('readImage', {'path': widget.path});

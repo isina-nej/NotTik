@@ -152,6 +152,7 @@ object ArchiveRestore {
                         }
                     }
                 }
+                DataGuard.historyChanged()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -29,6 +29,7 @@ class CleanupWorker(appContext: Context, workerParams: WorkerParameters) :
                 }
                 if (defaultDays != null) dao.deleteRecordsOlderThanDefault(now - defaultDays * 86_400_000L)
             }
+            DataGuard.historyChanged()
             // Never delete a file still referenced by any surviving revision.
             val referenced = dao.getAllMediaPaths().filterNotNull().toSet()
             for (directory in listOf("media", "app_icons")) {

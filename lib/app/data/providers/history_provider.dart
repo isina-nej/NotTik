@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:nottik/app/bridge/pigeon.dart';
+import 'package:nottik/app/bridge/local_tools.dart';
 
 part 'history_provider.g.dart';
 
@@ -11,6 +12,10 @@ class NotificationHistory extends _$NotificationHistory {
   String? _searchQuery;
   String? _category;
   Timer? _debounce;
+  Timer? _liveDebounce;
+  StreamSubscription<String>? _changes;
+  bool _hasUpdates = false;
+  bool get hasUpdates => _hasUpdates;
   int _generation = 0;
   bool _paging = false;
   bool _hasMore = true;
@@ -21,10 +26,28 @@ class NotificationHistory extends _$NotificationHistory {
     ref.onDispose(() {
       _generation++;
       _debounce?.cancel();
+      _liveDebounce?.cancel();
+      unawaited(_changes?.cancel());
     });
     final result = await _fetchPage(0);
+    _changes = LocalTools.changes.listen(_onChanged, onError: (Object _) {});
     _hasMore = result.hasMore ?? false;
     return _items(result);
+  }
+
+  void _onChanged(String signal) {
+    if (signal != 'history' && signal != 'unlock') return;
+    _liveDebounce?.cancel();
+    _liveDebounce = Timer(const Duration(milliseconds: 650), () {
+      if (_paging || state.isLoading || (_debounce?.isActive ?? false)) return;
+      final items = state.value ?? [];
+      if (items.length <= 20) {
+        unawaited(refresh());
+      } else {
+        _hasUpdates = true;
+        state = AsyncData([...items]);
+      }
+    });
   }
 
   List<NativeNotificationRecord> _items(PaginatedResult result) =>
@@ -82,6 +105,7 @@ class NotificationHistory extends _$NotificationHistory {
       final result = await _fetchPage(0);
       if (generation != _generation) return;
       _hasMore = result.hasMore ?? false;
+      _hasUpdates = false;
       state = AsyncData(_items(result));
     } catch (e, st) {
       if (generation == _generation) state = AsyncError(e, st);

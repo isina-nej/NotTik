@@ -34,7 +34,7 @@ class NottikNotificationListener : NotificationListenerService() {
         super.onCreate()
         scope.launch {
             for (event in events) {
-                try { DataGuard.mutex.withLock { event() } }
+                try { DataGuard.mutex.withLock { event(); DataGuard.historyChanged() } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { lastError = "Capture failed"; Log.e(TAG, "Notification operation failed", e) }
             }

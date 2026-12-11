@@ -40,7 +40,7 @@ class PrivacyLock(private val activity: Activity) {
 
     fun onPause() {
         resumed = false
-        if (enabled && pending == null) {
+        if (enabled) {
             unlocked = false
             show()
         }
@@ -55,7 +55,7 @@ class PrivacyLock(private val activity: Activity) {
                 result.error("storage", "Cannot save lock preference", null)
             else {
                 unlocked = resumed
-                if (canAccess) hide() else show()
+                if (canAccess) { hide(); DataGuard.unlocked() } else show()
                 result.success(enabled)
             }
         }
@@ -85,7 +85,7 @@ class PrivacyLock(private val activity: Activity) {
             text = if (fa) "باز کردن با قفل دستگاه" else "Unlock with device security"
             setOnClickListener {
                 authenticate { ok ->
-                    if (ok) { unlocked = true; hide() }
+                    if (ok) { unlocked = true; hide(); DataGuard.unlocked() }
                 }
             }
         })

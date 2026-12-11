@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit
 import com.nottik.app.utils.DataGuard
 import kotlinx.coroutines.sync.withLock
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
+import com.nottik.app.utils.LocalClassifier
 import com.nottik.app.utils.PrivacyLock
 import com.nottik.app.utils.SearchTerms
 import com.nottik.app.utils.LocalInsights
@@ -33,6 +35,8 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     private val database by lazy { AppDatabase.getDatabase(applicationContext) }
     private val privacyLock by lazy { PrivacyLock(this) }
     private var toolsChannel: MethodChannel? = null
+    private var eventsChannel: EventChannel? = null
+    private var eventsJob: Job? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -41,6 +45,15 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         NativeLogger.info("MainActivity", "Flutter Engine configured")
         
         NotificationBridge.setUp(flutterEngine.dartExecutor.binaryMessenger, this)
+        eventsChannel = EventChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/changes").also {
+            it.setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
+                    eventsJob?.cancel()
+                    eventsJob = scope.launch { DataGuard.changes.collect { signal -> sink.success(signal) } }
+                }
+                override fun onCancel(arguments: Any?) { eventsJob?.cancel(); eventsJob = null }
+            })
+        }
         toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/local_tools").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -57,10 +70,15 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                                         "digest" -> LocalDigest.select(database.notificationDao()
                                             .digestRows(System.currentTimeMillis() - 86_400_000L)
                                             .map { LocalDigest.Entry(it.appName ?: it.packageName, listOfNotNull(it.title, it.text).joinToString("\n"), it.timestamp) })
-                                            .map { mapOf("app" to it.app, "text" to it.text, "timestamp" to it.timestamp) }
+                                            .map { entry ->
+                                                val prediction = LocalClassifier.classify(entry.text)
+                                                mapOf("app" to entry.app, "text" to entry.text, "timestamp" to entry.timestamp,
+                                                    "category" to prediction.category, "confidence" to prediction.confidence)
+                                            }
                                         "deleteAll" -> DataGuard.mutex.withLock {
                                             val count = database.notificationDao().deleteAllRecords()
                                             MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
                                             count
                                         }
                                         "prune" -> DataGuard.mutex.withLock {
@@ -69,11 +87,13 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                                         "deleteApp" -> DataGuard.mutex.withLock {
                                             val count = database.notificationDao().deleteAppHistory(requireNotNull(call.argument<String>("package")))
                                             MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
                                             count
                                         }
                                         "deleteRecord" -> DataGuard.mutex.withLock {
                                             val count = database.notificationDao().deleteRecord(requireNotNull(call.argument<Number>("id")).toLong())
                                             MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
                                             count
                                         }
                                         else -> null
@@ -110,6 +130,8 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     }
 
     override fun onDestroy() {
+        eventsJob?.cancel()
+        eventsChannel?.setStreamHandler(null)
         toolsChannel?.setMethodCallHandler(null)
         privacyLock.destroy()
         scope.cancel()
