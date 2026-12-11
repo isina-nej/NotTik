@@ -12,7 +12,7 @@ NotTik is an Android-only notification history app built for privacy-first, full
 - Native Room database as the source of truth.
 - Typed Flutter ↔ Kotlin bridge generated with Pigeon.
 - Flutter UI with Riverpod, go_router, Material 3, and Liquid Glass-inspired depth.
-- Local export, backup, retention cleanup, and offline log sharing.
+- Local JSON/CSV export and logical ZIP archive with referenced images, retention cleanup, and user-initiated log sharing.
 
 ## Honest limits
 
@@ -27,7 +27,7 @@ It cannot:
 
 ## Privacy model
 
-NotTik is designed so network exfiltration is physically blocked at the Android manifest level.
+NotTik removes the INTERNET permission in the merged manifest. This prevents direct app network access; user-selected export/share destinations can still transfer data.
 
 - No `android.permission.INTERNET`.
 - No remote server.
@@ -125,10 +125,10 @@ cd android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 Privacy gate:
 
 ```bash
-grep -R "android.permission.INTERNET" android/app/src/main || true
+apkanalyzer manifest permissions build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-Expected: no output.
+Expected: no INTERNET permission in the listed permissions. The source manifest intentionally contains a tools:node=remove directive.
 
 ## Release build
 
@@ -169,4 +169,22 @@ Full checklist: [`docs/release.md`](docs/release.md).
 
 ## License
 
-License is not declared yet. Add a `LICENSE` file before public distribution if needed.
+No open-source license has been selected by the owner. Public source visibility does not grant a general redistribution license.
+
+## Reliability update (v1.1 development branch)
+- Notification events are processed sequentially with transactional record/revision writes; a reused key after removal creates a new history record.
+- Retention honors the stored setting. Until a user explicitly chooses a finite period, automatic record deletion is disabled.
+- ZIP archives contain a versioned logical JSON snapshot and referenced image files. JSON/ZIP exports are unencrypted; choose a trusted destination. Logical ZIP restore merges historical records without deleting current data; legacy raw database ZIP archives are not supported. The importer enforces size, entry and media bounds; device testing remains required. CSV exports one row per revision with spreadsheet formula protection.
+- Android backup/transfer exclusions and secure-window protection are configured. Optional app lock uses Android device credentials and strong biometrics on API 30+. SQLCipher-backed Room and Android Keystore AES-GCM media encryption are implemented in the development branch; production migration still requires device validation.
+- Android device and stress tests are required before release. A bounded capture queue can drop events under sustained overload or while a large export snapshot is being created.
+
+### Local privacy tools
+Room FTS4 prefix search, live updates, local weekly statistics, storage usage, explicit history deletion, an extractive TF-IDF digest and a small bilingual Naive Bayes classifier (not a generative LLM). The local tools screen is available from Settings. Device testing is required for app-lock lifecycle and migrations.
+
+### Storage migration and release
+The development build verifies the encrypted database against the old history before removing the old database. Test on a backed-up device before production upgrade. SQLCipher keys are device-bound; use independent backups for portability. CI runs Flutter tests, Android lint/JVM tests, APK permission verification and instrumentation on Android API 26/35. Signed releases require the owner's upload key and must not be tagged before validation.
+
+### Portable encrypted backup
+Settings offers password-protected `.ntbk` backup and merge restore (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations, 32 MiB compressed limit). Keep the password safely; it is not recoverable. Plain JSON/CSV/ZIP remain available with an explicit warning. Device test gates still apply.
+
+Temporary export files are encrypted with an ephemeral in-memory key, then authenticated and streamed to the user-selected destination. No passwords, notification content or exception details should be written to new application logs. The Vazirmatn font license is included in `assets/fonts/Vazirmatn/OFL.txt`.

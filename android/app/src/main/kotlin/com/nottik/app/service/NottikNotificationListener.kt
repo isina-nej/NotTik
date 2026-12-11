@@ -11,6 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.withLock
+import androidx.room.withTransaction
+import com.nottik.app.utils.DataGuard
 import java.security.MessageDigest
 
 import org.json.JSONArray
@@ -22,46 +26,46 @@ import com.nottik.app.utils.NotificationImageExtractor
 class NottikNotificationListener : NotificationListenerService() {
     private val TAG = "NottikListener"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private lateinit var database: AppDatabase
+    private val database by lazy { AppDatabase.getDatabase(applicationContext) }
+    private val events = Channel<suspend () -> Unit>(capacity = 256)
+
 
     override fun onCreate() {
         super.onCreate()
-        database = AppDatabase.getDatabase(applicationContext)
+        scope.launch {
+            for (event in events) {
+                try { DataGuard.mutex.withLock { event(); DataGuard.historyChanged() } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { lastError = "Capture failed"; Log.e(TAG, "Notification operation failed", e) }
+            }
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning = false
+        events.close()
         scope.cancel()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        Log.i(TAG, "posted pkg=${sbn.packageName} key=${sbn.key}")
-
-        scope.launch {
-            try {
-                handleNotificationPosted(sbn)
-                Log.i(TAG, "handled ok key=${sbn.key}")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error handling notification key=${sbn.key}", e)
-                lastError = e.message
-            }
+        if (!events.trySend { handleNotificationPosted(sbn) }.isSuccess) {
+            lastError = "Capture queue full; some notifications may be missed"
+            Log.w(TAG, "Capture queue full")
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
-        scope.launch {
-            try {
-                handleNotificationRemoved(sbn, reason)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error handling notification removal", e)
-            }
+        if (sbn.packageName == packageName) return
+        if (!events.trySend { handleNotificationRemoved(sbn, reason) }.isSuccess) {
+            lastError = "Capture queue full; removal may be missed"
         }
     }
 
     companion object {
-        var isRunning: Boolean = false
-        var lastError: String? = null
+        @Volatile var isRunning: Boolean = false
+        @Volatile var lastError: String? = null
     }
 
     override fun onListenerConnected() {
@@ -80,7 +84,7 @@ class NottikNotificationListener : NotificationListenerService() {
 
     private suspend fun handleNotificationPosted(sbn: StatusBarNotification) {
         val notification = sbn.notification
-        val extras = notification.extras
+        val extras = notification.extras ?: return
         
         // Filter based on AppMetadata settings
         val dao = database.notificationDao()
@@ -140,17 +144,18 @@ class NottikNotificationListener : NotificationListenerService() {
                         val msgJson = JSONObject()
                         val textStr = msgObj.getCharSequence("text")?.toString()
                         val senderStr = msgObj.getCharSequence("sender")?.toString()
+                            ?: if (android.os.Build.VERSION.SDK_INT >= 28) {
+                                @Suppress("DEPRECATION")
+                                (msgObj.getParcelable<android.app.Person>("sender_person"))?.name?.toString()
+                            } else null
                         msgJson.put("text", textStr)
                         msgJson.put("time", msgObj.getLong("time"))
                         msgJson.put("sender", senderStr)
-                        // Keep uri/mime for debug / future UI without re-opening stream.
+                        // Do not retain source URIs, which may contain private identifiers.
                         val mime = msgObj.getString("type")
                             ?: msgObj.getString("mimeType")
                             ?: msgObj.getString("dataMimeType")
-                        val uriStr = msgObj.getString("uri")
-                            ?: msgObj.getParcelable<android.net.Uri>("uri")?.toString()
                         if (mime != null) msgJson.put("mime", mime)
-                        if (uriStr != null) msgJson.put("uri", uriStr)
                         jsonArray.put(msgJson)
 
                         if (senderStr != null) {
@@ -190,24 +195,20 @@ class NottikNotificationListener : NotificationListenerService() {
         )
 
         // Semantic hashing — include media keys so image-only updates create a revision.
-        val contentBuilder = StringBuilder()
-        contentBuilder.append(sbn.packageName).append("|")
-        contentBuilder.append(title ?: "").append("|")
-        contentBuilder.append(text ?: "").append("|")
-        contentBuilder.append(bigText ?: "").append("|")
-        contentBuilder.append(progressValue).append("|")
-        contentBuilder.append(messagingMessagesStr ?: "").append("|")
-        contentBuilder.append(mediaKey)
-
-        val hash = sha256(contentBuilder.toString())
+        val textLines = extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)
+            ?.let { JSONArray(it.map { line -> line.toString() }).toString() }
+        val hash = sha256(JSONArray(listOf(sbn.packageName, title, text, bigText, subText,
+            summaryText, infoText, conversationTitle, textLines, lastSenderName, progressMax,
+            progressValue, progressIndeterminate, notification.category, messagingMessagesStr, mediaKey)).toString())
         
         // Find existing record by stable key
+        database.withTransaction {
         var record = dao.getRecordByKey(sbn.key)
         var recordId: Long
         
         val currentTime = System.currentTimeMillis()
         
-        if (record == null) {
+        if (record == null || record.isRemoved) {
             record = NotificationRecord(
                 notificationKey = sbn.key,
                 packageName = sbn.packageName,
@@ -233,10 +234,11 @@ class NottikNotificationListener : NotificationListenerService() {
             val latestHash = dao.getLatestRevisionHash(recordId)
             
             if (latestHash == hash) {
-                return // Duplicate revision, do nothing
+                return@withTransaction // Duplicate revision
             }
             
             dao.updateRecordStatus(recordId, currentTime, false, null)
+            dao.updateSender(recordId, lastSenderName)
         }
         
         val revision = NotificationRevision(
@@ -249,7 +251,7 @@ class NottikNotificationListener : NotificationListenerService() {
             bigText = bigText,
             summaryText = summaryText,
             infoText = infoText,
-            textLines = null,
+            textLines = textLines,
             conversationTitle = conversationTitle,
             messagingMessages = messagingMessagesStr,
             progressMax = progressMax,
@@ -263,6 +265,7 @@ class NottikNotificationListener : NotificationListenerService() {
         )
         
         dao.insertRevision(revision)
+        }
     }
 
     private suspend fun handleNotificationRemoved(sbn: StatusBarNotification, reason: Int) {

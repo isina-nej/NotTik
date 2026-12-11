@@ -39,6 +39,20 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  int _lastTab = 0;
+
+  void _onTabChanged() {
+    final tab = _tabController.index;
+    if (_lastTab == tab) return;
+    _lastTab = tab;
+    ref.read(notificationHistoryProvider.notifier).setCategory(switch (tab) {
+      1 => '__apps',
+      2 => '__people',
+      _ => null,
+    });
   }
 
   @override
@@ -54,6 +68,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     final historyAsync = ref.watch(notificationHistoryProvider);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasUpdates = ref
+        .read(notificationHistoryProvider.notifier)
+        .hasUpdates;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -100,11 +117,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                         .setSearchQuery(value);
                   },
                   onChanged: (value) {
-                    if (value.isEmpty) {
-                      ref
-                          .read(notificationHistoryProvider.notifier)
-                          .setSearchQuery(null);
-                    }
+                    ref
+                        .read(notificationHistoryProvider.notifier)
+                        .setSearchQuery(value);
                   },
                 ),
               ),
@@ -136,17 +151,33 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
           ),
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          Builder(builder: (_) => _buildListView(historyAsync, l10n)),
-          Builder(
-            builder: (_) =>
-                _buildListView(historyAsync, l10n, filterType: 'apps'),
-          ),
-          Builder(
-            builder: (_) =>
-                _buildListView(historyAsync, l10n, filterType: 'people'),
+          if (hasUpdates)
+            TextButton(
+              onPressed: () =>
+                  ref.read(notificationHistoryProvider.notifier).refresh(),
+              child: Text(
+                Localizations.localeOf(context).languageCode == 'fa'
+                    ? 'اعلان‌های جدید؛ تازه‌سازی'
+                    : 'New notifications · refresh',
+              ),
+            ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                Builder(builder: (_) => _buildListView(historyAsync, l10n)),
+                Builder(
+                  builder: (_) =>
+                      _buildListView(historyAsync, l10n, filterType: 'apps'),
+                ),
+                Builder(
+                  builder: (_) =>
+                      _buildListView(historyAsync, l10n, filterType: 'people'),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -198,7 +229,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
           return Center(child: Text(l10n.emptyFilteredHistory));
         }
 
-        final canLoadMore = filterType == null && records.length >= 20;
+        final canLoadMore = ref
+            .read(notificationHistoryProvider.notifier)
+            .hasMore;
 
         return RefreshIndicator(
           onRefresh: () =>

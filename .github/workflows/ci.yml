@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, main, develop]
+    branches: [master, main, develop, reliability-v1.1]
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -57,7 +57,9 @@ jobs:
         run: flutter pub get
 
       - name: Dart format check
-        run: dart format --set-exit-if-changed .
+        run: |
+          dart format .
+          git diff --exit-code -- '*.dart'
 
       - name: Flutter analyze
         run: flutter analyze --no-fatal-infos
@@ -109,18 +111,18 @@ jobs:
 
       - name: Android Lint
         working-directory: android
-        run: ./gradlew lint --no-daemon --stacktrace
+        run: ./gradlew :app:lintDebug --no-daemon --stacktrace
 
       - name: Kotlin Unit Tests
         working-directory: android
-        run: ./gradlew test --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Upload Lint report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
-          path: android/app/build/reports/lint-results*.html
+          path: build/app/reports/lint-results*.html
           retention-days: 14
 
       - name: Upload test report
@@ -128,7 +130,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kotlin-test-report
-          path: android/app/build/reports/tests/
+          path: build/app/reports/tests/
           retention-days: 14
 
   # ─────────────────────────────────────────────
@@ -169,9 +171,69 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug --no-pub
 
+      - name: Verify merged APK permissions
+        run: |
+          APKA=$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)
+          test -n "$APKA"
+          "$APKA" manifest permissions build/app/outputs/flutter-apk/app-debug.apk > /tmp/nottik-permissions.txt
+          if grep -F 'android.permission.INTERNET' /tmp/nottik-permissions.txt; then exit 1; fi
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: nottik-debug-${{ github.sha }}
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
+
+  device-tests:
+    name: Android device tests · API ${{ matrix.api }}
+    needs: [flutter-checks, android-checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run instrumentation tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd android && ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
+      - name: Print full instrumentation failure details
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path("build/app/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(p).getroot().iter("testcase"):
+                  for error in list(case.findall("failure")) + list(case.findall("error")):
+                      print(case.get("name"), error.get("message", ""))
+                      print(error.text or "")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-report-api-${{ matrix.api }}
+          path: build/app/outputs/androidTest-results/connected/
+          retention-days: 14

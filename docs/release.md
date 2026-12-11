@@ -38,10 +38,10 @@ android/app/*.keystore
 Before every release, verify the final Android manifest and source manifest do not declare internet permission:
 
 ```bash
-grep -R "android.permission.INTERNET" android/app/src/main || true
+apkanalyzer manifest permissions build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-Expected: no output.
+Expected: no INTERNET permission in the listed APK permissions. Source XML intentionally includes a removal directive.
 
 ## 3. Quality gates
 

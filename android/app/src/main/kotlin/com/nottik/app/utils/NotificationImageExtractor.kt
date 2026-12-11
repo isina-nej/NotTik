@@ -11,15 +11,14 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.UUID
 
 object NotificationImageExtractor {
     private const val TAG = "NotificationImageExtractor"
     private const val MEDIA_DIR = "media"
     private const val APP_ICON_DIR = "app_icons"
     private const val MAX_EDGE = 2048
+    private const val MAX_BYTES = 16 * 1024 * 1024
 
     data class ExtractedMedia(
         val path: String,
@@ -47,9 +46,9 @@ object NotificationImageExtractor {
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
+            val out = java.io.ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
+            MediaVault.write(context, file, out.toByteArray())
             file.absolutePath
         } catch (e: Exception) {
             Log.e(TAG, "Failed to extract app icon for $packageName", e)
@@ -168,40 +167,46 @@ object NotificationImageExtractor {
     }
 
     private fun copyUriToMedia(context: Context, uri: Uri, prefix: String): ExtractedMedia? {
+        if (uri.scheme != "content") return null
         return try {
             // Prefer ImageDecoder (handles HEIF/WebP better) when possible.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 try {
                     val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                         decoder.isMutableRequired = false
                         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val size = info.size
+                        val edge = maxOf(size.width, size.height)
+                        if (edge > MAX_EDGE) decoder.setTargetSize(
+                            (size.width.toLong() * MAX_EDGE / edge).toInt().coerceAtLeast(1),
+                            (size.height.toLong() * MAX_EDGE / edge).toInt().coerceAtLeast(1))
                     }
                     val saved = saveBitmap(context, bitmap, prefix)
                     if (saved != null) return saved
                 } catch (e: Exception) {
-                    Log.w(TAG, "ImageDecoder failed for $uri, fallback stream", e)
+                    Log.w(TAG, "ImageDecoder failed, fallback stream")
                 }
             }
 
             context.contentResolver.openInputStream(uri)?.use { input ->
                 val mediaDir = File(context.filesDir, MEDIA_DIR)
                 if (!mediaDir.exists()) mediaDir.mkdirs()
-                val bytes = input.readBytes()
+                val bytes = input.readNBytesCompat(MAX_BYTES) ?: return null
                 if (bytes.isEmpty()) return null
-                val hash = sha1Hex(bytes).take(12)
+                val hash = sha256Hex(bytes)
                 val ext = guessExt(context, uri, bytes)
                 val file = File(mediaDir, "${prefix}_${hash}.$ext")
                 if (!file.exists()) {
-                    FileOutputStream(file).use { it.write(bytes) }
+                    MediaVault.write(context, file, bytes)
                 }
                 ExtractedMedia(file.absolutePath, file.name)
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "No permission to read media uri: $uri")
+            Log.w(TAG, "No permission to read media")
             null
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to copy uri $uri", e)
+            Log.w(TAG, "Failed to copy notification media")
             null
         }
     }
@@ -213,15 +218,12 @@ object NotificationImageExtractor {
             val mediaDir = File(context.filesDir, MEDIA_DIR)
             if (!mediaDir.exists()) mediaDir.mkdirs()
 
-            // Hash pixels lightly via size + a few samples + byte length estimate.
-            val keySeed = "${scaled.width}x${scaled.height}_${scaled.getPixel(0, 0)}_${scaled.getPixel(scaled.width / 2, scaled.height / 2)}"
-            val hash = sha1Hex(keySeed.toByteArray()).take(12)
-            val file = File(mediaDir, "${prefix}_${hash}.jpg")
-            if (!file.exists() || file.length() == 0L) {
-                FileOutputStream(file).use { out ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
-                }
-            }
+            val out = java.io.ByteArrayOutputStream()
+            if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)) return null
+            val bytes = out.toByteArray()
+            val hash = sha256Hex(bytes)
+            val file = File(mediaDir, "${prefix}_$hash.jpg")
+            if (!file.exists() || file.length() == 0L) MediaVault.write(context, file, bytes)
             ExtractedMedia(file.absolutePath, file.name)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save bitmap", e)
@@ -253,12 +255,20 @@ object NotificationImageExtractor {
         }
     }
 
-    private fun sha1Hex(data: ByteArray): String {
-        val d = MessageDigest.getInstance("SHA-1").digest(data)
-        return d.joinToString("") { "%02x".format(it) }
-    }
+    private fun sha256Hex(data: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
-    private fun sha1Hex(data: String): String = sha1Hex(data.toByteArray())
+    private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            if (out.size() + count > max) return null
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
+    }
 
     @Suppress("DEPRECATION")
     private fun <T> Bundle.getParcelableCompat(key: String, clazz: Class<T>): T? {

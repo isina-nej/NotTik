@@ -18,18 +18,108 @@ import androidx.work.WorkManager
 import com.nottik.app.worker.CleanupWorker
 import com.nottik.app.utils.NativeLogger
 import java.util.concurrent.TimeUnit
+import com.nottik.app.utils.DataGuard
+import kotlinx.coroutines.sync.withLock
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
+import com.nottik.app.utils.LocalClassifier
+import com.nottik.app.utils.PrivacyLock
+import com.nottik.app.utils.SearchTerms
+import com.nottik.app.utils.LocalInsights
+import com.nottik.app.utils.LocalDigest
+import com.nottik.app.utils.MediaCleanup
+import com.nottik.app.utils.MediaVault
 
 class MainActivity : FlutterActivity(), NotificationBridge {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private lateinit var database: AppDatabase
+    private val database by lazy { AppDatabase.getDatabase(applicationContext) }
+    private val privacyLock by lazy { PrivacyLock(this) }
+    private var toolsChannel: MethodChannel? = null
+    private var eventsChannel: EventChannel? = null
+    private var eventsJob: Job? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         NativeLogger.init(applicationContext)
         NativeLogger.info("MainActivity", "Flutter Engine configured")
         
         NotificationBridge.setUp(flutterEngine.dartExecutor.binaryMessenger, this)
-        database = AppDatabase.getDatabase(applicationContext)
+        eventsChannel = EventChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/changes").also {
+            it.setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
+                    eventsJob?.cancel()
+                    eventsJob = scope.launch { DataGuard.changes.collect { signal -> sink.success(signal) } }
+                }
+                override fun onCancel(arguments: Any?) { eventsJob?.cancel(); eventsJob = null }
+            })
+        }
+        toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nottik/local_tools").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "lockStatus" -> result.success(privacyLock.enabled)
+                    "setLock" -> privacyLock.change(call.argument<Boolean>("enabled") == true, result)
+                    "encryptedBackup", "encryptedRestore" -> {
+                        val password = call.argument<String>("password")?.toCharArray()
+                        if (password == null || password.size !in 12..128) {
+                            password?.fill('\u0000')
+                            result.error("password", "Password must contain 12–128 characters", null)
+                        } else {
+                            beginExport(if (call.method == "encryptedBackup") "secure" else "restore_secure", password) {
+                                if (it.isSuccess) result.success(null)
+                                else result.error("archive", "Backup or restore failed", null)
+                            }
+                        }
+                    }
+                    else -> {
+                        if (!privacyLock.canAccess) { result.error("locked", "Unlock NotTik", null); return@setMethodCallHandler }
+                        scope.launch {
+                            try {
+                                val value = withContext(Dispatchers.IO) {
+                                    when (call.method) {
+                                        "insights" -> LocalInsights.snapshot(applicationContext, database)
+                                        "readImage" -> MediaVault.read(applicationContext, requireNotNull(call.argument<String>("path")))
+                                        "digest" -> LocalDigest.select(database.notificationDao()
+                                            .digestRows(System.currentTimeMillis() - 86_400_000L)
+                                            .map { LocalDigest.Entry(it.appName ?: it.packageName, listOfNotNull(it.title, it.text).joinToString("\n"), it.timestamp) })
+                                            .map { entry ->
+                                                val prediction = LocalClassifier.classify(entry.text)
+                                                mapOf("app" to entry.app, "text" to entry.text, "timestamp" to entry.timestamp,
+                                                    "category" to prediction.category, "confidence" to prediction.confidence)
+                                            }
+                                        "deleteAll" -> DataGuard.mutex.withLock {
+                                            val count = database.notificationDao().deleteAllRecords()
+                                            MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
+                                            count
+                                        }
+                                        "prune" -> DataGuard.mutex.withLock {
+                                            MediaCleanup.prune(applicationContext, database)
+                                        }
+                                        "deleteApp" -> DataGuard.mutex.withLock {
+                                            val count = database.notificationDao().deleteAppHistory(requireNotNull(call.argument<String>("package")))
+                                            MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
+                                            count
+                                        }
+                                        "deleteRecord" -> DataGuard.mutex.withLock {
+                                            val count = database.notificationDao().deleteRecord(requireNotNull(call.argument<Number>("id")).toLong())
+                                            MediaCleanup.prune(applicationContext, database)
+                                            DataGuard.historyChanged()
+                                            count
+                                        }
+                                        else -> null
+                                    }
+                                }
+                                if (call.method in setOf("insights", "readImage", "digest", "deleteAll", "prune", "deleteApp", "deleteRecord")) result.success(value)
+                                else result.notImplemented()
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { result.error("operation_failed", "Local operation failed", null) }
+                        }
+                    }
+                }
+            }
+        }
         
         // Schedule daily cleanup
         val cleanupRequest = PeriodicWorkRequestBuilder<CleanupWorker>(1, TimeUnit.DAYS)
@@ -41,9 +131,24 @@ class MainActivity : FlutterActivity(), NotificationBridge {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        privacyLock.onResume()
+    }
+
+    override fun onPause() {
+        privacyLock.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
-        super.onDestroy()
+        eventsJob?.cancel()
+        eventsChannel?.setStreamHandler(null)
+        toolsChannel?.setMethodCallHandler(null)
+        privacyLock.destroy()
+        exportPassword?.fill('\u0000')
         scope.cancel()
+        super.onDestroy()
     }
 
     override fun isListenerConnected(): Boolean {
@@ -59,16 +164,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
 
     override fun requestRebind() {
         val component = ComponentName(this, NottikNotificationListener::class.java)
-        packageManager.setComponentEnabledSetting(
-            component,
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
-        packageManager.setComponentEnabledSetting(
-            component,
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
+        android.service.notification.NotificationListenerService.requestRebind(component)
     }
 
     override fun getListenerDiagnostics(callback: (Result<ListenerDiagnostics>) -> Unit) {
@@ -91,7 +187,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val rows = database.notificationDao()
-                        .getHistoryPreviewPaginated(offset, limit, searchQuery, category)
+                        .getHistoryPreviewPaginated(offset.coerceAtLeast(0), limit.coerceIn(1, 100), searchQuery?.take(512), category, SearchTerms.prefixQuery(searchQuery))
                     val items = rows.map { row ->
                         val record = row.record
                         val previewText = row.latestText
@@ -230,7 +326,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     override fun getAllAppMetadata(callback: (Result<List<NativeAppMetadata?>>) -> Unit) {
         scope.launch {
             try {
-                val metadataList = withContext(Dispatchers.IO) {
+                val metadataList = withContext(Dispatchers.IO) { DataGuard.mutex.withLock {
                     // Backfill metadata from captured notifications so Apps tab is never empty
                     // just because user never toggled logging.
                     val packages = database.notificationDao().getDistinctPackages()
@@ -248,7 +344,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                         }
                     }
                     database.appMetadataDao().getAllAppMetadata()
-                }
+                } }
                 callback(Result.success(metadataList.map { meta ->
                     NativeAppMetadata(
                         packageName = meta.packageName,
@@ -288,7 +384,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     override fun setAppLoggingStatus(packageName: String, enabled: Boolean, callback: (Result<Unit>) -> Unit) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) { DataGuard.mutex.withLock {
                     val existing = database.appMetadataDao().getAppMetadata(packageName)
                     if (existing != null) {
                         database.appMetadataDao().updateLoggingStatus(packageName, enabled)
@@ -300,7 +396,7 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                             )
                         )
                     }
-                }
+                } }
                 callback(Result.success(Unit))
             } catch (e: Exception) {
                 callback(Result.failure(e))
@@ -321,49 +417,71 @@ class MainActivity : FlutterActivity(), NotificationBridge {
     }
 
     private var currentExportType: String? = null
+    private var exportPassword: CharArray? = null
     private var exportCallback: ((Result<Unit>) -> Unit)? = null
 
-    override fun exportData(type: String, callback: (Result<Unit>) -> Unit) {
+    override fun exportData(type: String, callback: (Result<Unit>) -> Unit) =
+        beginExport(type, null, callback)
+
+    private fun beginExport(type: String, password: CharArray?, callback: (Result<Unit>) -> Unit) {
+        if (!privacyLock.canAccess || exportCallback != null ||
+            type !in setOf("json", "zip", "csv", "restore", "secure", "restore_secure") ||
+            (type in setOf("secure", "restore_secure") && password == null)) {
+            password?.fill('\u0000')
+            callback(Result.failure(IllegalStateException("Export unavailable")))
+            return
+        }
         currentExportType = type
+        exportPassword = password
         exportCallback = callback
-        
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        val intent = Intent(if (type.startsWith("restore")) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             when (type) {
-                "json" -> {
-                    setType("application/json")
-                    putExtra(Intent.EXTRA_TITLE, "nottik_export.json")
-                }
-                "zip" -> {
-                    setType("application/zip")
-                    putExtra(Intent.EXTRA_TITLE, "nottik_backup.zip")
-                }
+                "json" -> { setType("application/json"); putExtra(Intent.EXTRA_TITLE, "nottik_export.json") }
+                "csv" -> { setType("text/csv"); putExtra(Intent.EXTRA_TITLE, "nottik_export.csv") }
+                "zip" -> { setType("application/zip"); putExtra(Intent.EXTRA_TITLE, "nottik_backup.zip") }
+                "secure" -> { setType("application/octet-stream"); putExtra(Intent.EXTRA_TITLE, "nottik_backup.ntbk") }
+                "restore" -> setType("application/zip")
+                "restore_secure" -> setType("*/*")
             }
         }
-        startActivityForResult(intent, 1001)
+        try { startActivityForResult(intent, 1001) }
+        catch (e: Exception) { finishExport(Result.failure(e)) }
+    }
+
+    private fun finishExport(result: Result<Unit>) {
+        val callback = exportCallback
+        exportPassword?.fill('\u0000')
+        exportPassword = null
+        exportCallback = null
+        currentExportType = null
+        callback?.invoke(result)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 1001 && resultCode == android.app.Activity.RESULT_OK) {
-            data?.data?.let { uri ->
-                scope.launch {
-                    val type = currentExportType
-                    if (type == "json") {
-                        val res = com.nottik.app.utils.ExportUtils.exportToJson(this@MainActivity, uri)
-                        exportCallback?.invoke(res)
-                    } else if (type == "zip") {
-                        val res = com.nottik.app.utils.ExportUtils.backupDatabaseToZip(this@MainActivity, uri)
-                        exportCallback?.invoke(res)
-                    }
-                    exportCallback = null
-                    currentExportType = null
+        if (privacyLock.onActivityResult(requestCode, resultCode)) return
+        if (requestCode != 1001) return
+        val uri = data?.data
+        if (resultCode != android.app.Activity.RESULT_OK || uri == null) {
+            finishExport(Result.failure(Exception("User cancelled")))
+            return
+        }
+        scope.launch {
+            try {
+                val result = when (currentExportType) {
+                    "json" -> com.nottik.app.utils.ExportUtils.exportToJson(this@MainActivity, uri)
+                    "csv" -> com.nottik.app.utils.ExportUtils.exportToCsv(this@MainActivity, uri)
+                    "zip" -> com.nottik.app.utils.ExportUtils.backupDatabaseToZip(this@MainActivity, uri)
+                    "secure" -> com.nottik.app.utils.ExportUtils.encryptedBackup(this@MainActivity, uri, requireNotNull(exportPassword))
+                    "restore" -> com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri)
+                    "restore_secure" -> com.nottik.app.utils.ArchiveRestore.restore(this@MainActivity, uri, requireNotNull(exportPassword))
+                    else -> Result.failure(IllegalStateException("Missing export operation"))
                 }
-            }
-        } else if (requestCode == 1001) {
-            exportCallback?.invoke(Result.failure(Exception("User cancelled")))
-            exportCallback = null
-            currentExportType = null
+                finishExport(result)
+            } catch (e: CancellationException) {
+                finishExport(Result.failure(e)); throw e
+            } catch (e: Exception) { finishExport(Result.failure(e)) }
         }
     }
 }

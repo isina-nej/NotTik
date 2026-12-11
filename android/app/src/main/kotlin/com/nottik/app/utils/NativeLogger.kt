@@ -28,7 +28,7 @@ object NativeLogger {
             // Set unhandled exception handler
             val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, exception ->
-                error("UncaughtException", "Crash in thread ${thread.name}", exception)
+                error("UncaughtException", "Unhandled native error", exception)
                 defaultHandler?.uncaughtException(thread, exception)
             }
             
@@ -65,7 +65,7 @@ object NativeLogger {
             val logLine = StringBuilder().apply {
                 append("[$timestamp] [$level] [$tag] $message")
                 if (throwable != null) {
-                    append("\nException: ${Log.getStackTraceString(throwable)}")
+                    append("\nException type: ${throwable.javaClass.simpleName}")
                 }
                 append("\n")
             }.toString()
