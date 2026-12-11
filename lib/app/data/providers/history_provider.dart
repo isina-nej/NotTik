@@ -30,7 +30,9 @@ class NotificationHistory extends _$NotificationHistory {
       unawaited(_changes?.cancel());
     });
     final result = await _fetchPage(0);
-    _changes = LocalTools.changes.listen(_onChanged, onError: (Object _) {});
+    if (ref.mounted) {
+      _changes = LocalTools.changes.listen(_onChanged, onError: (Object _) {});
+    }
     _hasMore = result.hasMore ?? false;
     return _items(result);
   }

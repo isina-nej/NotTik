@@ -66,12 +66,15 @@ object MediaVault {
     @Synchronized
     fun migrateLegacyFiles(context: Context) {
         for (dir in directories) {
-            File(context.filesDir, dir).listFiles()?.filter { it.isFile }?.forEach { file ->
-                if (!file.name.endsWith(".new") && !file.name.endsWith(".bak") && !encrypted(file)) {
-                    val target = checked(context, file)
-                    // Keep the original until AtomicFile has committed the encrypted replacement.
-                    target.inputStream().use { encrypt(context, target, it) }
-                }
+            val folder = File(context.filesDir, dir)
+            val names = folder.listFiles()?.filter { it.isFile }?.map {
+                it.name.removeSuffix(".new").removeSuffix(".bak")
+            }?.distinct().orEmpty()
+            for (name in names) {
+                val target = checked(context, File(folder, name))
+                // Recover a prior interrupted AtomicFile write before examining its header.
+                try { AtomicFile(target).openRead().close() } catch (_: java.io.FileNotFoundException) { continue }
+                if (!encrypted(target)) target.inputStream().use { encrypt(context, target, it) }
             }
         }
     }
@@ -79,7 +82,7 @@ object MediaVault {
     @Synchronized
     fun read(context: Context, path: String): ByteArray? {
         val file = checked(context, File(path))
-        if (!file.isFile) return null
+        try { AtomicFile(file).openRead().close() } catch (_: java.io.FileNotFoundException) { return null }
         if (!encrypted(file)) file.inputStream().use { encrypt(context, file, it) }
         require(file.length() in 32L..(MAX_READ + 32L))
         val bytes = AtomicFile(file).readFully()

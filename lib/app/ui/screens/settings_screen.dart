@@ -242,7 +242,7 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 32),
           Center(
             child: Text(
-              '${l10n.appVersion('1.0.0')}\n${l10n.privacyTagline}',
+              '${l10n.appVersion('1.1.0')}\n${l10n.privacyTagline}',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -267,13 +267,21 @@ class SettingsScreen extends ConsumerWidget {
       await LocalTools.encryptedArchive(restore, password);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(fa ? 'عملیات موفق بود.' : 'Operation completed.')),
+          SnackBar(
+            content: Text(fa ? 'عملیات موفق بود.' : 'Operation completed.'),
+          ),
         );
       }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(fa ? 'عملیات ناموفق بود؛ رمز و اندازه فایل را بررسی کنید.' : 'Operation failed; check password and archive size.')),
+          SnackBar(
+            content: Text(
+              fa
+                  ? 'عملیات ناموفق بود؛ رمز و اندازه فایل را بررسی کنید.'
+                  : 'Operation failed; check password and archive size.',
+            ),
+          ),
         );
       }
     }
@@ -508,7 +516,6 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-
 class _ArchivePasswordDialog extends StatefulWidget {
   const _ArchivePasswordDialog({required this.restore, required this.fa});
 
@@ -544,14 +551,20 @@ class _ArchivePasswordDialogState extends State<_ArchivePasswordDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(t('حداکثر ۳۲ مگابایت؛ رمز قابل بازیابی نیست.', 'Limit: 32 MiB compressed; password cannot be recovered.')),
+            Text(
+              t(
+                'حداکثر ۳۲ مگابایت؛ رمز قابل بازیابی نیست.',
+                'Limit: 32 MiB compressed; password cannot be recovered.',
+              ),
+            ),
             TextFormField(
               controller: _password,
               obscureText: true,
               enableSuggestions: false,
               autocorrect: false,
               decoration: InputDecoration(labelText: t('رمز عبور', 'Password')),
-              validator: (value) => value == null || value.length < 12 || value.length > 128
+              validator: (value) =>
+                  value == null || value.length < 12 || value.length > 128
                   ? t('۱۲ تا ۱۲۸ نویسه وارد کنید', 'Use 12–128 characters')
                   : null,
             ),
@@ -561,8 +574,12 @@ class _ArchivePasswordDialogState extends State<_ArchivePasswordDialog> {
                 obscureText: true,
                 enableSuggestions: false,
                 autocorrect: false,
-                decoration: InputDecoration(labelText: t('تکرار رمز', 'Confirm password')),
-                validator: (value) => value != _password.text ? t('رمزها یکسان نیستند', 'Passwords differ') : null,
+                decoration: InputDecoration(
+                  labelText: t('تکرار رمز', 'Confirm password'),
+                ),
+                validator: (value) => value != _password.text
+                    ? t('رمزها یکسان نیستند', 'Passwords differ')
+                    : null,
               ),
           ],
         ),
@@ -575,7 +592,8 @@ class _ArchivePasswordDialogState extends State<_ArchivePasswordDialog> {
       ),
       FilledButton(
         onPressed: () {
-          if (_form.currentState!.validate()) Navigator.pop(context, _password.text);
+          if (_form.currentState!.validate())
+            Navigator.pop(context, _password.text);
         },
         child: Text(t('ادامه', 'Continue')),
       ),

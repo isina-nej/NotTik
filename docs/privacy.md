@@ -12,3 +12,5 @@
 Existing plaintext history is copied into a separate encrypted database and verified before old database removal. Media replacements use AtomicFile. Filesystem-level secure erasure cannot be guaranteed; previously exported copies and historical backups remain outside app control. Device migration and lock lifecycle tests are release gates.
 
 Password-protected NTBK1 backups use AES-256-GCM and PBKDF2-HMAC-SHA256 (600,000 iterations), with fresh random salt and nonce. The compressed archive is limited to 32 MiB; lost passwords cannot be recovered. Restore validates the authentication tag before any database changes and encrypts temporary extraction files with an ephemeral key. Ordinary JSON/CSV/ZIP remain deliberately unencrypted user exports.
+
+Plain exports are intentionally readable at the chosen destination, but internal temporary snapshots use authenticated ephemeral encryption. Older application logs or exported copies from previous builds may contain data; deleting these is a separate user action. No guarantee of physical secure erase is made.

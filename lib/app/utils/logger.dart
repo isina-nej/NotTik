@@ -49,10 +49,10 @@ class AppLogger {
   ) async {
     final timestamp = DateTime.now().toIso8601String();
     final logMessage =
-        '[$timestamp] [$level] $message${error != null ? '\nError: $error' : ''}${stackTrace != null ? '\nStack: $stackTrace' : ''}';
+        '[$timestamp] [$level] $message${error != null ? '\nError type: ${error.runtimeType}' : ''}';
 
     if (kDebugMode) {
-      developer.log(message, name: level, error: error, stackTrace: stackTrace);
+      developer.log(message, name: level, error: error?.runtimeType.toString());
     }
 
     if (!_initialized || _currentLogFile == null) return;

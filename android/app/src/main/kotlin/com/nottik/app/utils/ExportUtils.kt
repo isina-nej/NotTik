@@ -103,9 +103,10 @@ object ExportUtils {
         withContext(Dispatchers.IO) {
             val snapshot = try { File.createTempFile("nottik-export-", ".tmp", context.cacheDir) }
                 catch (e: Exception) { return@withContext Result.failure(e) }
+            val ephemeral = if (type == "secure") null else EphemeralExportFile()
             try {
                 DataGuard.mutex.withLock {
-                    snapshot.outputStream().use { file ->
+                    (ephemeral?.writer(snapshot) ?: snapshot.outputStream()).use { file ->
                         if (type == "json") writeSnapshot(context, file)
                         else if (type == "csv") writeCsv(context, file)
                         else if (type == "secure") {
@@ -117,13 +118,17 @@ object ExportUtils {
                 }
                 val dest = context.contentResolver.openOutputStream(uri, "w")
                     ?: error("Unable to open export destination")
-                dest.use { out -> snapshot.inputStream().use { it.copyTo(out) } }
+                dest.use { out ->
+                    if (ephemeral != null) ephemeral.copyPlain(snapshot, out)
+                    else snapshot.inputStream().use { it.copyTo(out) }
+                }
                 Result.success(Unit)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
+                ephemeral?.destroy()
                 snapshot.delete()
             }
         }

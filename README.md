@@ -186,3 +186,5 @@ The development build verifies the encrypted database against the old history be
 
 ### Portable encrypted backup
 Settings offers password-protected `.ntbk` backup and merge restore (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations, 32 MiB compressed limit). Keep the password safely; it is not recoverable. Plain JSON/CSV/ZIP remain available with an explicit warning. Device test gates still apply.
+
+Temporary export files are encrypted with an ephemeral in-memory key, then authenticated and streamed to the user-selected destination. No passwords, notification content or exception details should be written to new application logs. The Vazirmatn font license is included in `assets/fonts/Vazirmatn/OFL.txt`.
