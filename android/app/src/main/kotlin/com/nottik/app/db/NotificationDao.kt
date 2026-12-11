@@ -134,6 +134,14 @@ interface NotificationDao {
     @Query("SELECT lr.category AS category, COUNT(*) AS count FROM notification_records r LEFT JOIN notification_revisions lr ON lr.id = (SELECT v.id FROM notification_revisions v WHERE v.parent_record_id = r.id ORDER BY v.capture_timestamp DESC, v.id DESC LIMIT 1) WHERE r.first_captured_time >= :since GROUP BY lr.category ORDER BY count DESC")
     suspend fun categoryCounts(since: Long): List<CategoryCount>
 
+    data class DigestRow(val appName: String?, val packageName: String, val title: String?, val text: String?, val timestamp: Long)
+
+    @Query("SELECT r.app_name AS appName, r.package_name AS packageName, lr.title AS title, COALESCE(lr.big_text, lr.text, lr.summary_text) AS text, r.first_captured_time AS timestamp FROM notification_records r JOIN notification_revisions lr ON lr.id = (SELECT v.id FROM notification_revisions v WHERE v.parent_record_id = r.id ORDER BY v.capture_timestamp DESC, v.id DESC LIMIT 1) WHERE r.first_captured_time >= :since ORDER BY r.first_captured_time DESC, r.id DESC LIMIT 100")
+    suspend fun digestRows(since: Long): List<DigestRow>
+
+    @Query("DELETE FROM notification_records")
+    suspend fun deleteAllRecords(): Int
+
     @Query("DELETE FROM notification_records WHERE id = :id")
     suspend fun deleteRecord(id: Long): Int
 

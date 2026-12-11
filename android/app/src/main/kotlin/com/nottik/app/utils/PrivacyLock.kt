@@ -21,7 +21,7 @@ import io.flutter.plugin.common.MethodChannel
 class PrivacyLock(private val activity: Activity) {
     companion object { const val REQUEST = 4182 }
     private val prefs = activity.getSharedPreferences("nottik_privacy", Context.MODE_PRIVATE)
-    private val keyguard = activity.getSystemService(KeyguardManager::class.java)
+    private val keyguard = requireNotNull(activity.getSystemService(KeyguardManager::class.java))
     private var overlay: LinearLayout? = null
     private var underlying: View? = null
     private var priorAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -31,7 +31,7 @@ class PrivacyLock(private val activity: Activity) {
     private var resumed = false
     val enabled: Boolean get() = prefs.getBoolean("lock_enabled", false)
     val canAccess: Boolean get() = !enabled || unlocked
-    private val fa: Boolean get() = activity.resources.configuration.locales[0].language == "fa"
+    private val fa: Boolean get() = activity.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getString("flutter.locale", "fa") == "fa"
 
     fun onResume() {
         resumed = true

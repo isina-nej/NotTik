@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:nottik/app/bridge/pigeon.dart';
+import 'package:nottik/app/bridge/local_tools.dart';
+import 'package:nottik/app/data/providers/history_provider.dart';
+import 'package:go_router/go_router.dart';
 import 'package:nottik/app/data/providers/detail_provider.dart';
 import 'package:nottik/app/ui/theme/app_theme.dart';
 import 'package:nottik/l10n/generated/app_localizations.dart';
@@ -12,6 +15,32 @@ class DetailScreen extends ConsumerWidget {
   final NativeNotificationRecord record;
 
   const DetailScreen({super.key, required this.record});
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final fa = Localizations.localeOf(context).languageCode == 'fa';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(fa ? 'حذف اعلان و نسخه‌های آن؟' : 'Delete notification and revisions?'),
+        content: Text(fa ? 'این عملیات قابل بازگشت نیست.' : 'This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(fa ? 'لغو' : 'Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(fa ? 'حذف' : 'Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted || record.id == null) return;
+    try {
+      await LocalTools.deleteRecord(record.id!);
+      if (!context.mounted) return;
+      ref.invalidate(notificationHistoryProvider);
+      context.pop();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(fa ? 'حذف ناموفق بود' : 'Delete failed')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -28,6 +57,13 @@ class DetailScreen extends ConsumerWidget {
         child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: Localizations.localeOf(context).languageCode == 'fa' ? 'حذف اعلان' : 'Delete notification',
+                onPressed: record.id == null ? null : () => _delete(context, ref),
+              ),
+            ],
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

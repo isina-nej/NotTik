@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nottik/app/ui/theme/app_theme.dart';
 import 'package:nottik/app/bridge/pigeon.dart';
+import 'package:nottik/app/ui/screens/local_tools_screen.dart';
 import 'package:nottik/app/utils/logger.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:nottik/l10n/generated/app_localizations.dart';
@@ -81,6 +82,20 @@ class SettingsScreen extends ConsumerWidget {
                     context,
                   ).colorScheme.outlineVariant.withValues(alpha: 0.4),
                 ),
+                _buildSettingsTile(
+                  context: context,
+                  icon: Icons.shield_outlined,
+                  iconColor: const Color(0xFF14B8A6),
+                  title: locale.languageCode == 'fa'
+                      ? 'حریم خصوصی و آمار'
+                      : 'Privacy & insights',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LocalToolsScreen(),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
                 _buildSettingsTile(
                   context: context,
                   icon: Icons.info_rounded,

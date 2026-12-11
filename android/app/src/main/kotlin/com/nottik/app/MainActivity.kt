@@ -24,6 +24,8 @@ import io.flutter.plugin.common.MethodChannel
 import com.nottik.app.utils.PrivacyLock
 import com.nottik.app.utils.SearchTerms
 import com.nottik.app.utils.LocalInsights
+import com.nottik.app.utils.LocalDigest
+import com.nottik.app.utils.MediaCleanup
 
 class MainActivity : FlutterActivity(), NotificationBridge {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
@@ -51,16 +53,32 @@ class MainActivity : FlutterActivity(), NotificationBridge {
                                 val value = withContext(Dispatchers.IO) {
                                     when (call.method) {
                                         "insights" -> LocalInsights.snapshot(applicationContext, database)
+                                        "digest" -> LocalDigest.select(database.notificationDao()
+                                            .digestRows(System.currentTimeMillis() - 86_400_000L)
+                                            .map { LocalDigest.Entry(it.appName ?: it.packageName, listOfNotNull(it.title, it.text).joinToString("\n"), it.timestamp) })
+                                            .map { mapOf("app" to it.app, "text" to it.text, "timestamp" to it.timestamp) }
+                                        "deleteAll" -> DataGuard.mutex.withLock {
+                                            val count = database.notificationDao().deleteAllRecords()
+                                            MediaCleanup.prune(applicationContext, database)
+                                            count
+                                        }
+                                        "prune" -> DataGuard.mutex.withLock {
+                                            MediaCleanup.prune(applicationContext, database)
+                                        }
                                         "deleteApp" -> DataGuard.mutex.withLock {
-                                            database.notificationDao().deleteAppHistory(requireNotNull(call.argument<String>("package")))
+                                            val count = database.notificationDao().deleteAppHistory(requireNotNull(call.argument<String>("package")))
+                                            MediaCleanup.prune(applicationContext, database)
+                                            count
                                         }
                                         "deleteRecord" -> DataGuard.mutex.withLock {
-                                            database.notificationDao().deleteRecord(requireNotNull(call.argument<Number>("id")).toLong())
+                                            val count = database.notificationDao().deleteRecord(requireNotNull(call.argument<Number>("id")).toLong())
+                                            MediaCleanup.prune(applicationContext, database)
+                                            count
                                         }
                                         else -> null
                                     }
                                 }
-                                if (call.method in setOf("insights", "deleteApp", "deleteRecord")) result.success(value)
+                                if (call.method in setOf("insights", "digest", "deleteAll", "prune", "deleteApp", "deleteRecord")) result.success(value)
                                 else result.notImplemented()
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { result.error("operation_failed", "Local operation failed", null) }

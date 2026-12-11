@@ -1,0 +1,30 @@
+import 'package:flutter/services.dart';
+
+class LocalTools {
+  static const _channel = MethodChannel('nottik/local_tools');
+
+  static Future<bool> lockStatus() async =>
+      await _channel.invokeMethod<bool>('lockStatus') ?? false;
+
+  static Future<bool> setLock(bool enabled) async =>
+      await _channel.invokeMethod<bool>('setLock', {'enabled': enabled}) ??
+      false;
+
+  static Future<Map<String, dynamic>> insights() async =>
+      await _channel.invokeMapMethod<String, dynamic>('insights') ?? {};
+
+  static Future<List<dynamic>> digest() async =>
+      await _channel.invokeListMethod<dynamic>('digest') ?? [];
+
+  static Future<int> deleteApp(String package) async =>
+      await _channel.invokeMethod<int>('deleteApp', {'package': package}) ?? 0;
+
+  static Future<int> deleteRecord(int id) async =>
+      await _channel.invokeMethod<int>('deleteRecord', {'id': id}) ?? 0;
+
+  static Future<int> deleteAll() async =>
+      await _channel.invokeMethod<int>('deleteAll') ?? 0;
+
+  static Future<int> prune() async =>
+      await _channel.invokeMethod<int>('prune') ?? 0;
+}

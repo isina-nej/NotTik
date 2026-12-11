@@ -28,6 +28,7 @@ object LocalInsights {
             }
             mapOf("records" to dao.recordCount(), "revisions" to dao.revisionCount(),
                 "apps" to apps, "days" to days, "categories" to categories,
+                "allApps" to dao.appCounts(0L).map { mapOf("package" to it.packageName, "name" to (it.appName ?: it.packageName), "count" to it.count) },
                 "mediaBytes" to mediaBytes, "databaseBytes" to dbBytes)
         }
     }

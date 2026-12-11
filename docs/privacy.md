@@ -7,4 +7,4 @@
 - SQLite data and images are not separately encrypted by NotTik. Android device-level storage protection still applies.
 - JSON, CSV and ZIP exports are unencrypted and may contain private content. A user-selected document provider or share destination can transmit data. Use a trusted local destination.
 - Select a retention policy in Settings; missing or unknown policy never deletes notification records automatically.
-- Logical ZIP import is a local, non-destructive merge of trusted archives. It does not import app permission/retention settings or legacy raw database backups. App-level authentication and independent encryption remain unimplemented.
+- Logical ZIP import is a local, non-destructive merge of trusted archives. It does not import app permission/retention settings or legacy raw database backups. Optional app lock uses Android device security; it does not encrypt data or replace the device lock. Independent encryption remains unimplemented. Local digest ranks original excerpts without any cloud or generative model.
