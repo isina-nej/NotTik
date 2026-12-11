@@ -57,7 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
         private const val LEGACY_NAME = "nottik_database"
         private const val STAGING_NAME = "nottik_secure_migration.db"
 
-        private fun open(context: Context, name: String, passphrase: ByteArray? = null,
+        internal fun open(context: Context, name: String, passphrase: ByteArray? = null,
                          staging: Boolean = false): AppDatabase {
             val builder = Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
@@ -72,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private suspend fun verifyCopy(source: AppDatabase, target: AppDatabase) {
+        internal suspend fun verifyCopy(source: AppDatabase, target: AppDatabase) {
             val old = source.notificationDao()
             val fresh = target.notificationDao()
             check(old.recordCount() == fresh.recordCount())
@@ -92,6 +92,26 @@ abstract class AppDatabase : RoomDatabase() {
             verifyIntegrity(target)
         }
 
+        internal suspend fun copyAndVerify(source: AppDatabase, target: AppDatabase) {
+            check(target.notificationDao().recordCount() == 0L && target.notificationDao().revisionCount() == 0L)
+            for (meta in source.appMetadataDao().getAllAppMetadata())
+                target.appMetadataDao().insertAppMetadata(meta)
+            var cursor = 0L
+            while (true) {
+                val page = source.notificationDao().exportPage(cursor, 100)
+                if (page.isEmpty()) break
+                for (record in page) {
+                    val revisions = source.notificationDao().getRevisionsByRecordId(record.id)
+                    target.withTransaction {
+                        target.notificationDao().insertRecord(record)
+                        for (revision in revisions) target.notificationDao().insertRevision(revision)
+                    }
+                    cursor = record.id
+                }
+            }
+            verifyCopy(source, target)
+        }
+
         private suspend fun prepare(context: Context): AppDatabase {
             System.loadLibrary("sqlcipher")
             val legacy = context.getDatabasePath(LEGACY_NAME)
@@ -106,22 +126,7 @@ abstract class AppDatabase : RoomDatabase() {
                     val source = open(context, LEGACY_NAME)
                     val target = open(context, STAGING_NAME, passphrase, staging = true)
                     try {
-                        for (meta in source.appMetadataDao().getAllAppMetadata())
-                            target.appMetadataDao().insertAppMetadata(meta)
-                        var cursor = 0L
-                        while (true) {
-                            val page = source.notificationDao().exportPage(cursor, 100)
-                            if (page.isEmpty()) break
-                            for (record in page) {
-                                val revisions = source.notificationDao().getRevisionsByRecordId(record.id)
-                                target.withTransaction {
-                                    target.notificationDao().insertRecord(record)
-                                    for (revision in revisions) target.notificationDao().insertRevision(revision)
-                                }
-                                cursor = record.id
-                            }
-                        }
-                        verifyCopy(source, target)
+                        copyAndVerify(source, target)
                     } finally {
                         target.close()
                         source.close()

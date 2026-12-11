@@ -70,6 +70,14 @@ jobs:
       - name: flutter pub get
         run: flutter pub get
 
+      - name: Release quality gates
+        run: |
+          dart format --set-exit-if-changed .
+          flutter analyze --no-fatal-infos
+          flutter test
+          cd android
+          ./gradlew :app:lintDebug :app:testDebugUnitTest --no-daemon
+
       - name: Build release APK
         env:
           KEYSTORE_FILE: app/release.jks
@@ -80,6 +88,20 @@ jobs:
           flutter build apk --release --no-pub \
             --build-name=${{ steps.version.outputs.version }} \
             --build-number=${{ steps.version.outputs.build }}
+
+      - name: Build signed Play bundle
+        env:
+          KEYSTORE_FILE: app/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: flutter build appbundle --release --no-pub --build-name=${{ steps.version.outputs.version }} --build-number=${{ steps.version.outputs.build }}
+
+      - name: Verify release APK signature
+        run: |
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -n "$SIGNER"
+          "$SIGNER" verify --verbose build/app/outputs/flutter-apk/app-release.apk
 
       - name: Verify release manifest has no network permission
         run: |
@@ -93,6 +115,7 @@ jobs:
         run: |
           mv build/app/outputs/flutter-apk/app-release.apk \
              build/app/outputs/flutter-apk/nottik-${{ steps.version.outputs.tag }}.apk
+            build/app/outputs/bundle/release/app-release.aab
 
       - name: Generate changelog
         id: changelog
